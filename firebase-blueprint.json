@@ -1,0 +1,46 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and paper preferences synced for Ticket Memories.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown in Profile (1-60 chars)."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["CREAM", "PAPER_WARM", "EVENING_SEPIA"],
+          "description": "Preferred app paper theme."
+        },
+        "defaultExportFormat": {
+          "type": "string",
+          "enum": ["PNG", "JPEG", "PDF"],
+          "description": "Preferred ticket export format."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on modification via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "themeMode", "defaultExportFormat", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document storing synced preferences."
+    }
+  }
+}

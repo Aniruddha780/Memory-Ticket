@@ -1,0 +1,141 @@
+package com.example.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import com.example.data.local.TicketDao
+import com.example.data.local.TicketEntity
+import com.example.model.TicketDraft
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+/**
+ * Abstract repository contract designed so a remote/cloud sync adapter can be added later
+ * without changing ViewModel or UI code.
+ */
+interface TicketRepository {
+    val tickets: Flow<List<TicketDraft>>
+    suspend fun getTicket(id: Long): TicketDraft?
+    suspend fun saveTicket(draft: TicketDraft): Long
+    suspend fun setFavorite(id: Long, favorite: Boolean)
+    suspend fun deleteTicket(id: Long)
+    suspend fun clearAll()
+    suspend fun persistPhotoUri(uri: Uri): String?
+    suspend fun savePhotoFile(bitmap: Bitmap): String?
+}
+
+class LocalTicketRepository(
+    private val context: Context,
+    private val dao: TicketDao
+) : TicketRepository {
+
+    private val photosDir: File
+        get() = File(context.filesDir, "photos").apply { if (!exists()) mkdirs() }
+
+    override val tickets: Flow<List<TicketDraft>> =
+        dao.observeAll().map { entities -> entities.map { it.toDomain() } }
+
+    override suspend fun getTicket(id: Long): TicketDraft? =
+        dao.getById(id)?.toDomain()
+
+    override suspend fun saveTicket(draft: TicketDraft): Long = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val persistedPaths = draft.photoPaths.mapNotNull { path ->
+            when {
+                path.startsWith("content://") -> persistPhotoUri(Uri.parse(path))
+                path.isNotBlank() -> path
+                else -> null
+            }
+        }
+        val toSave = draft.copy(
+            photoPaths = persistedPaths,
+            createdAt = if (draft.id == 0L) now else draft.createdAt,
+            updatedAt = now
+        )
+        dao.upsert(TicketEntity.fromDomain(toSave))
+    }
+
+    override suspend fun setFavorite(id: Long, favorite: Boolean) {
+        dao.updateFavorite(id, favorite, System.currentTimeMillis())
+    }
+
+    override suspend fun deleteTicket(id: Long) = withContext(Dispatchers.IO) {
+        dao.deleteById(id)
+    }
+
+    override suspend fun clearAll() {
+        withContext(Dispatchers.IO) {
+            dao.deleteAll()
+            photosDir.listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    override suspend fun persistPhotoUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val destFile = File(photosDir, "ticket_${UUID.randomUUID()}.jpg")
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val maxDim = 1600
+            var sampleSize = 1
+            while (boundsOpts.outWidth / sampleSize > maxDim || boundsOpts.outHeight / sampleSize > maxDim) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@withContext null
+
+            val exifRotation = readExifRotation(uri)
+            val finalBitmap = if (exifRotation != 0f) {
+                val matrix = Matrix().apply { postRotate(exifRotation) }
+                val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                if (rotated !== decoded) decoded.recycle()
+                rotated
+            } else {
+                decoded
+            }
+
+            FileOutputStream(destFile).use { out ->
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            finalBitmap.recycle()
+            destFile.absolutePath
+        }.getOrNull()
+    }
+
+    override suspend fun savePhotoFile(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val destFile = File(photosDir, "ticket_${UUID.randomUUID()}.jpg")
+            FileOutputStream(destFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            destFile.absolutePath
+        }.getOrNull()
+    }
+
+    private fun readExifRotation(uri: Uri): Float {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val exif = android.media.ExifInterface(stream)
+                when (exif.getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL
+                )) {
+                    android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } ?: 0f
+        }.getOrDefault(0f)
+    }
+}

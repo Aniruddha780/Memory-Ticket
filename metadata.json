@@ -1,0 +1,6 @@
+{
+  "name": "Ticket Memories",
+  "description": "Transform your favorite photos into collectible vintage memory tickets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

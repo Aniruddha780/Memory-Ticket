@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Ticket Memories</string>
+    <string name="hero_title">Little Moments,\nForever Memories.</string>
+    <string name="hero_subtitle">Turn your favourite moments into tickets worth keeping.</string>
+    <string name="action_take_photo">Take a Photo</string>
+    <string name="action_upload_photo">Upload a Photo</string>
+    <string name="action_explore_collection">Explore Ticket Collection</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_create">Create</string>
+    <string name="nav_memories">Memories</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_profile">Profile</string>
+    <string name="empty_memories_title">Your memories are waiting to be ticketed.</string>
+    <string name="empty_memories_subtitle">Capture a photo or pick a vintage style to begin your personal keepsake box.</string>
+    <string name="action_create_first">Create Your First Ticket</string>
+    <string name="msg_ticket_saved">One more memory, forever saved.</string>
+</resources>
