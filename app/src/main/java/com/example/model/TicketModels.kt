@@ -421,10 +421,22 @@ data class TicketDraft(
 ) {
     val primaryPhotoPath: String? get() = photoPaths.firstOrNull()
 
+    /** Unique 6-digit ticket code encoded in the barcode (falls back to alphanumeric serial). */
+    val uniqueCode: String
+        get() {
+            val match = SIX_DIGIT_PATTERN.findAll(serialNumber).lastOrNull()
+            if (match != null) return match.value
+            val cleaned = serialNumber.uppercase(Locale.US).filter { it.isLetterOrDigit() || it == '-' }
+            return cleaned.ifBlank { "000000" }
+        }
+
     companion object {
+        private val SIX_DIGIT_PATTERN = Regex("""\d{6}""")
+
         fun fromTemplate(
             template: TicketTemplateType,
-            initialPhotoPaths: List<String> = emptyList()
+            initialPhotoPaths: List<String> = emptyList(),
+            serialOverride: String? = null
         ): TicketDraft = TicketDraft(
             templateType = template,
             title = template.defaultTitle,
@@ -434,7 +446,7 @@ data class TicketDraft(
             dateText = todayDateString(),
             timeText = template.defaultTime,
             message = template.defaultMessage,
-            serialNumber = generateSerial(template.serialPrefix),
+            serialNumber = serialOverride ?: generateSerial(template.serialPrefix),
             photoPaths = initialPhotoPaths,
             fontStyle = template.defaultFont,
             textAlign = if (template == TicketTemplateType.TRAVEL || template == TicketTemplateType.RETRO_TRAIN) {
@@ -451,9 +463,15 @@ data class TicketDraft(
         }
 
         fun generateSerial(prefix: String): String {
-            val number = Random.nextInt(1000, 9999)
-            val year = SimpleDateFormat("yy", Locale.US).format(Date())
-            return "$prefix-$year-$number"
+            val uniqueSix = Random.nextInt(100000, 1000000)
+            return "$prefix-$uniqueSix"
+        }
+
+        /** Deterministic 6-digit preview code for template galleries so barcodes stay unique and steady. */
+        fun stablePreviewSerial(template: TicketTemplateType): String {
+            val hash = kotlin.math.abs(template.name.hashCode() * 31 + template.ordinal * 7919)
+            val code = 100000 + (hash % 900000)
+            return "${template.serialPrefix}-$code"
         }
     }
 }

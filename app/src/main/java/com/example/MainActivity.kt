@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
@@ -41,11 +40,10 @@ private fun AppRoot() {
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
 
-    var hasPromptedProfilePopup by rememberSaveable { mutableStateOf(false) }
     var isAuthInProgress by remember { mutableStateOf(false) }
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
 
-    val launchInteractiveGooglePopup: () -> Unit = {
+    val launchInteractiveGooglePopup: (() -> Unit) -> Unit = { onAuthenticated ->
         if (!isAuthInProgress) {
             isAuthInProgress = true
             onGoogleSignInClicked(
@@ -54,6 +52,7 @@ private fun AppRoot() {
                 onAuthSuccess = {
                     isAuthInProgress = false
                     authErrorMessage = null
+                    onAuthenticated()
                 },
                 onAuthCancelled = {
                     isAuthInProgress = false
@@ -67,31 +66,41 @@ private fun AppRoot() {
         }
     }
 
-    val launchCompactGooglePopupIfSignedOut: () -> Unit = {
-        if (auth.currentUser == null && !isAuthInProgress) {
+    val launchGooglePopupForProfile: (() -> Unit) -> Unit = { onAuthenticated ->
+        if (auth.currentUser != null) {
+            onAuthenticated()
+        } else if (!isAuthInProgress) {
             isAuthInProgress = true
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
                 onAuthSuccess = {
                     isAuthInProgress = false
+                    authErrorMessage = null
+                    onAuthenticated()
                 },
                 onUnauthenticated = {
-                    if (auth.currentUser == null) {
+                    if (auth.currentUser != null) {
+                        isAuthInProgress = false
+                        onAuthenticated()
+                    } else {
                         showCompactGooglePopup(
                             context = context,
                             credentialManager = credentialManager,
                             onAuthSuccess = {
                                 isAuthInProgress = false
                                 authErrorMessage = null
+                                onAuthenticated()
                             },
                             onDismissed = {
                                 isAuthInProgress = false
                             },
+                            onUnavailable = {
+                                isAuthInProgress = false
+                                launchInteractiveGooglePopup(onAuthenticated)
+                            },
                             scope = scope
                         )
-                    } else {
-                        isAuthInProgress = false
                     }
                 },
                 scope = scope
@@ -104,21 +113,17 @@ private fun AppRoot() {
         currentUserId = user?.uid,
         userEmail = user?.email,
         userDisplayName = user?.displayName.orEmpty(),
+        userPhotoUrl = user?.photoUrl?.toString(),
         isAuthInProgress = isAuthInProgress,
         authErrorMessage = authErrorMessage,
         onClearAuthError = { authErrorMessage = null },
-        onProfileOpened = {
-            if (auth.currentUser == null && !hasPromptedProfilePopup) {
-                hasPromptedProfilePopup = true
-                launchCompactGooglePopupIfSignedOut()
-            }
+        onProfileOpened = { onAuthenticated ->
+            launchGooglePopupForProfile(onAuthenticated)
         },
         onSignInWithGoogle = {
-            hasPromptedProfilePopup = true
-            launchInteractiveGooglePopup()
+            launchInteractiveGooglePopup {}
         },
         onSignOut = {
-            hasPromptedProfilePopup = true
             isAuthInProgress = false
             performSignOut(
                 credentialManager = credentialManager,

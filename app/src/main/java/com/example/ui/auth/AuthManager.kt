@@ -102,6 +102,7 @@ fun showCompactGooglePopup(
     credentialManager: CredentialManager,
     onAuthSuccess: () -> Unit,
     onDismissed: () -> Unit,
+    onUnavailable: () -> Unit = onDismissed,
     scope: CoroutineScope
 ) {
     if (Firebase.auth.currentUser != null) {
@@ -109,13 +110,13 @@ fun showCompactGooglePopup(
         return
     }
     val activity = context.findActivity() ?: run {
-        onDismissed()
+        onUnavailable()
         return
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onDismissed()
+        onUnavailable()
         return
     }
     val oneTapOption = GetGoogleIdOption.Builder()
@@ -135,7 +136,7 @@ fun showCompactGooglePopup(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onDismissed()
+                onUnavailable()
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
@@ -144,7 +145,7 @@ fun showCompactGooglePopup(
             throw e
         } catch (e: Exception) {
             Log.w("Auth", "Compact Google popup unavailable: ${e.message}")
-            onDismissed()
+            onUnavailable()
         }
     }
 }

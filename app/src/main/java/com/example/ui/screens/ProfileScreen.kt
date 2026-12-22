@@ -48,16 +48,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.example.data.local.UserPreferences
-import com.example.model.AppThemeMode
-import com.example.model.ExportFormat
 import com.example.ui.components.DashedLineHorizontal
 import com.example.ui.components.PaperGrainOverlay
 
@@ -65,13 +66,12 @@ import com.example.ui.components.PaperGrainOverlay
 fun ProfileScreen(
     preferences: UserPreferences,
     userEmail: String?,
+    userPhotoUrl: String?,
     isSignedIn: Boolean,
     isAuthInProgress: Boolean,
     savedCount: Int,
     favoriteCount: Int,
     onUpdateDisplayName: (String) -> Unit,
-    onUpdateThemeMode: (AppThemeMode) -> Unit,
-    onUpdateExportFormat: (ExportFormat) -> Unit,
     onUpdateKeepLocalOnly: (Boolean) -> Unit,
     onUpdateStripMetadata: (Boolean) -> Unit,
     onClearAllMemories: () -> Unit,
@@ -98,13 +98,6 @@ fun ProfileScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
-                Text(
-                    text = "Profile & Settings",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
 
             // Profile Card
             item {
@@ -121,14 +114,34 @@ fun ProfileScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primary,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.size(54.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = preferences.displayName.take(1).uppercase(),
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                val fallbackInitial: @Composable () -> Unit = {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = preferences.displayName.take(1).uppercase(),
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                                if (!userPhotoUrl.isNullOrBlank()) {
+                                    SubcomposeAsyncImage(
+                                        model = userPhotoUrl,
+                                        contentDescription = "Google account profile picture",
+                                        contentScale = ContentScale.Crop,
+                                        loading = { fallbackInitial() },
+                                        error = { fallbackInitial() },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
                                     )
+                                } else {
+                                    fallbackInitial()
                                 }
                             }
                             Spacer(Modifier.width(14.dp))
@@ -211,86 +224,6 @@ fun ProfileScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Theme preferences
-            item {
-                SettingsGroupCard(title = "App Paper Theme") {
-                    AppThemeMode.entries.forEachIndexed { idx, mode ->
-                        val active = preferences.themeMode == mode
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onUpdateThemeMode(mode) }
-                                .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Text(
-                                    text = mode.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                Text(
-                                    text = if (active) "Active" else "Select",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                        if (idx < AppThemeMode.entries.lastIndex) {
-                            DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
-                        }
-                    }
-                }
-            }
-
-            // Download preferences
-            item {
-                SettingsGroupCard(title = "Default Download Format") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ExportFormat.entries.forEach { format ->
-                            val selected = preferences.defaultExportFormat == format
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onUpdateExportFormat(format) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
-                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = format.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground
-                                    )
-                                }
                             }
                         }
                     }
@@ -388,7 +321,7 @@ fun ProfileScreen(
                     } else {
                         SettingsGroupCard(title = "Google Account Sync") {
                             Text(
-                                text = "Sign in with Google to sync your display name, paper theme, and export format across devices.",
+                                text = "Sign in with Google to sync your display name and profile across devices.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

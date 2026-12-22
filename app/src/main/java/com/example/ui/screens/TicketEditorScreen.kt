@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -121,13 +120,12 @@ fun TicketEditorScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Editor Header
+        // Minimal Editor Header (back button only)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = onBackToTemplates,
@@ -137,28 +135,6 @@ fun TicketEditorScreen(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = "Back to templates",
                     tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = draft.templateType.displayName,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Pinch or drag photo to frame",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(
-                onClick = onPreviewTicket,
-                modifier = Modifier.testTag("editor_preview_icon_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Visibility,
-                    contentDescription = "Preview ticket",
-                    tint = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -604,7 +580,11 @@ fun TicketEditorScreen(
                     modifier = Modifier.weight(0.9f)
                 )
                 VintagePrimaryButton(
-                    text = if (isSaving) "Saving..." else "Save Ticket",
+                    text = when {
+                        isSaving -> "Saving..."
+                        draft.id != 0L -> "Save Changes"
+                        else -> "Save Ticket"
+                    },
                     icon = Icons.Outlined.BookmarkBorder,
                     enabled = !isSaving,
                     onClick = onSaveTicket,

@@ -51,6 +51,16 @@ class TicketMemoriesViewModel(
     private val _currentDraft = MutableStateFlow(TicketDraft.fromTemplate(TicketTemplateType.CINEMA))
     val currentDraft: StateFlow<TicketDraft> = _currentDraft.asStateFlow()
 
+    private val _editingOriginalDraft = MutableStateFlow<TicketDraft?>(null)
+    val isEditingSavedTicket: StateFlow<Boolean> = _currentDraft
+        .let { flow ->
+            MutableStateFlow(false).also { out ->
+                viewModelScope.launch {
+                    flow.collect { out.value = it.id != 0L }
+                }
+            }
+        }
+
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
 
@@ -106,11 +116,13 @@ class TicketMemoriesViewModel(
         } else {
             emptyList()
         }
+        _editingOriginalDraft.value = null
         _currentDraft.value = TicketDraft.fromTemplate(template, photos)
     }
 
     fun editExistingTicket(ticket: TicketDraft) {
         _pendingPhotoPath.value = ticket.primaryPhotoPath
+        _editingOriginalDraft.value = ticket
         _currentDraft.value = ticket
     }
 
@@ -171,18 +183,53 @@ class TicketMemoriesViewModel(
 
     fun saveCurrentDraft(onSaved: (Long) -> Unit = {}) {
         if (_isSaving.value) return
+        val draft = _currentDraft.value
+        val original = _editingOriginalDraft.value
+        if (draft.id != 0L && original != null && draft.hasSameContentAs(original)) {
+            _toastMessage.value = "No changes made — your ticket is already up to date."
+            return
+        }
         viewModelScope.launch {
             _isSaving.value = true
             runCatching {
-                val id = repository.saveTicket(_currentDraft.value)
-                _currentDraft.value = _currentDraft.value.copy(id = id)
-                _toastMessage.value = "One more memory, forever saved."
+                val id = repository.saveTicket(draft)
+                val savedDraft = draft.copy(id = id)
+                _currentDraft.value = savedDraft
+                _editingOriginalDraft.value = savedDraft
+                _toastMessage.value = if (draft.id != 0L) {
+                    "Changes saved to your memory."
+                } else {
+                    "One more memory, forever saved."
+                }
                 onSaved(id)
             }.onFailure {
                 _toastMessage.value = "Could not save your ticket right now."
             }
             _isSaving.value = false
         }
+    }
+
+    private fun TicketDraft.hasSameContentAs(other: TicketDraft): Boolean {
+        return id == other.id &&
+            templateType == other.templateType &&
+            title == other.title &&
+            names == other.names &&
+            location == other.location &&
+            extraDetail == other.extraDetail &&
+            dateText == other.dateText &&
+            timeText == other.timeText &&
+            message == other.message &&
+            serialNumber == other.serialNumber &&
+            photoPaths == other.photoPaths &&
+            fontStyle == other.fontStyle &&
+            textAlign == other.textAlign &&
+            colorTheme == other.colorTheme &&
+            photoScale == other.photoScale &&
+            photoOffsetX == other.photoOffsetX &&
+            photoOffsetY == other.photoOffsetY &&
+            monochrome == other.monochrome &&
+            showBarcode == other.showBarcode &&
+            showQrCode == other.showQrCode
     }
 
     fun toggleFavorite(ticket: TicketDraft) {

@@ -69,23 +69,35 @@ internal fun TicketStubFooter(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "NO. ${draft.serialNumber}",
-                fontFamily = CourierPrimeFamily,
-                fontSize = 9.sp,
-                letterSpacing = 1.2.sp,
-                color = t.mutedInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
             if (draft.showBarcode) {
-                Spacer(Modifier.height(4.dp))
                 TicketBarcode(
-                    serialNumber = draft.serialNumber,
-                    color = t.ink.copy(alpha = 0.82f),
+                    serialNumber = draft.uniqueCode,
+                    color = t.ink.copy(alpha = 0.9f),
                     modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .height(22.dp)
+                        .fillMaxWidth(0.94f)
+                        .height(26.dp)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = draft.uniqueCode,
+                    fontFamily = CourierPrimeFamily,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                    color = t.ink.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.fillMaxWidth(0.94f)
+                )
+            } else {
+                Text(
+                    text = "NO. ${draft.serialNumber}",
+                    fontFamily = CourierPrimeFamily,
+                    fontSize = 9.sp,
+                    letterSpacing = 1.2.sp,
+                    color = t.mutedInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -701,24 +713,27 @@ internal fun ConcertTicketLayout(
                 )
                 if (draft.showQrCode) {
                     TicketQrStamp(
-                        serialNumber = draft.serialNumber,
+                        serialNumber = draft.uniqueCode,
                         color = t.ink,
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(34.dp)
                     )
-                } else {
+                }
+                if (draft.showBarcode) {
                     TicketBarcode(
-                        serialNumber = draft.serialNumber,
+                        serialNumber = draft.uniqueCode,
                         color = t.ink,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(26.dp)
+                            .height(24.dp)
                     )
                 }
                 Text(
-                    text = draft.serialNumber.takeLast(7),
+                    text = draft.uniqueCode,
                     fontFamily = CourierPrimeFamily,
                     fontSize = 8.sp,
-                    color = t.mutedInk,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    color = t.ink.copy(alpha = 0.85f),
                     maxLines = 1
                 )
             }
@@ -802,7 +817,17 @@ internal fun PhotoBoothTicketLayout(
                     color = t.mutedInk,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
+                if (draft.showBarcode) {
+                    TicketBarcode(
+                        serialNumber = draft.uniqueCode,
+                        color = t.ink.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .height(22.dp)
+                    )
+                    Spacer(Modifier.height(3.dp))
+                }
                 Text(
                     text = draft.serialNumber,
                     fontFamily = CourierPrimeFamily,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,15 +39,22 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.model.TicketDraft
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Vintage collectible ticket silhouette with circular punched notches along left/right
@@ -169,34 +177,119 @@ fun DashedLineVertical(
     }
 }
 
-/** Deterministic vintage ticket barcode derived from the ticket serial number. */
+/** Standard Code 39 patterns (9 elements: alternating bar/space; 'n'=narrow, 'w'=wide). */
+private val CODE39_PATTERNS = mapOf(
+    '0' to "nnnwwnwnn", '1' to "wnnwnnnnw", '2' to "nnwwnnnnw", '3' to "wnwwnnnnn",
+    '4' to "nnnwwnnnw", '5' to "wnnwwnnnn", '6' to "nnwwwnnnn", '7' to "nnnwnnwnw",
+    '8' to "wnnwnnwnn", '9' to "nnwwnnwnn", 'A' to "wnnnnwnnw", 'B' to "nnwnnwnnw",
+    'C' to "wnwnnwnnn", 'D' to "nnnnwwnnw", 'E' to "wnnnwwnnn", 'F' to "nnwnwwnnn",
+    'G' to "nnnnnwwnw", 'H' to "wnnnnwwnn", 'I' to "nnwnnwwnn", 'J' to "nnnnwwwnn",
+    'K' to "wnnnnnnww", 'L' to "nnwnnnnww", 'M' to "wnwnnnnwn", 'N' to "nnnnwnnww",
+    'O' to "wnnnwnnwn", 'P' to "nnwnwnnwn", 'Q' to "nnnnnnwww", 'R' to "wnnnnnwwn",
+    'S' to "nnwnnnwwn", 'T' to "nnnnwnwwn", 'U' to "wwnnnnnnw", 'V' to "nwwnnnnnw",
+    'W' to "wwwnnnnnn", 'X' to "nwnnwnnnw", 'Y' to "wwnnwnnnn", 'Z' to "nwwnwnnnn",
+    '-' to "nwnnnnwnw", '.' to "wwnnnnwnn", ' ' to "nwwnnnwnn", '*' to "nwnnwnwnn"
+)
+
+private val SIX_DIGIT_BARCODE_REGEX = Regex("""\d{6}""")
+
+/** Extracts the unique 6-digit code (or sanitised Code 39 string) encoded inside a ticket barcode. */
+internal fun extractBarcodeValue(serialNumber: String): String {
+    val match = SIX_DIGIT_BARCODE_REGEX.findAll(serialNumber).lastOrNull()
+    if (match != null) return match.value
+    val cleaned = serialNumber.uppercase(Locale.US).filter { it in CODE39_PATTERNS && it != '*' }
+    return cleaned.take(10).ifBlank { "000000" }
+}
+
+/**
+ * Real scannable Code 39 barcode encoding the ticket's unique code with standard start/stop
+ * guards and quiet zones.
+ */
 @Composable
 fun TicketBarcode(
     serialNumber: String,
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val encoded = remember(serialNumber) {
+        val value = extractBarcodeValue(serialNumber)
+        "*$value*"
+    }
     Canvas(modifier = modifier) {
-        val seed = serialNumber.hashCode()
-        val bars = 34
-        val slotW = size.width / bars
-        for (i in 0 until bars) {
-            val hash = abs((seed * 31 + i * 17) xor (i * 131))
-            val drawBar = i == 0 || i == bars - 1 || hash % 3 != 0
-            if (drawBar) {
-                val barWidth = when {
-                    i == 0 || i == bars - 1 -> slotW * 0.7f
-                    hash % 5 == 0 -> slotW * 0.78f
-                    hash % 2 == 0 -> slotW * 0.45f
-                    else -> slotW * 0.28f
-                }
-                val barHeight = if (i % 7 == 0) size.height else size.height * 0.88f
-                drawRect(
-                    color = color,
-                    topLeft = Offset(i * slotW, 0f),
-                    size = Size(barWidth, barHeight)
-                )
+        val wideRatio = 2.4f
+        val quietUnits = 4f
+        val interCharUnits = 1f
+        // Compute total width in narrow-module units
+        var totalUnits = quietUnits * 2f
+        encoded.forEachIndexed { idx, ch ->
+            val pattern = CODE39_PATTERNS[ch] ?: CODE39_PATTERNS['0']!!
+            for (c in pattern) {
+                totalUnits += if (c == 'w') wideRatio else 1f
             }
+            if (idx != encoded.lastIndex) {
+                totalUnits += interCharUnits
+            }
+        }
+        val unitW = size.width / totalUnits
+        var x = quietUnits * unitW
+        encoded.forEachIndexed { idx, ch ->
+            val pattern = CODE39_PATTERNS[ch] ?: CODE39_PATTERNS['0']!!
+            pattern.forEachIndexed { elIdx, el ->
+                val elW = (if (el == 'w') wideRatio else 1f) * unitW
+                if (elIdx % 2 == 0) {
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(x, 0f),
+                        size = Size(elW.coerceAtLeast(1f), size.height)
+                    )
+                }
+                x += elW
+            }
+            if (idx != encoded.lastIndex) {
+                x += interCharUnits * unitW
+            }
+        }
+    }
+}
+
+/**
+ * Renders full-fidelity [TicketArtwork] at its comfortable design width and scales it down
+ * smoothly to fit compact 2-column grid cards without cramping text or distorting barcodes.
+ */
+@Composable
+fun ScaledTicketPreview(
+    draft: TicketDraft,
+    modifier: Modifier = Modifier,
+    virtualWidth: Dp = 336.dp
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val targetPx = with(density) { maxWidth.toPx() }
+        val virtualPx = with(density) { virtualWidth.toPx() }.coerceAtLeast(1f)
+        val scale = (targetPx / virtualPx).coerceIn(0.25f, 1.5f)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val virtualWidthPx = virtualPx.roundToInt()
+                    val placeable = measurable.measure(
+                        constraints.copy(
+                            minWidth = virtualWidthPx,
+                            maxWidth = virtualWidthPx,
+                            maxHeight = Constraints.Infinity
+                        )
+                    )
+                    val scaledHeight = (placeable.height * scale).roundToInt()
+                    layout(constraints.maxWidth, scaledHeight) {
+                        placeable.placeRelativeWithLayer(0, 0) {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    }
+                }
+        ) {
+            TicketArtwork(draft = draft)
         }
     }
 }

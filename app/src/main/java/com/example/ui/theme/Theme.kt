@@ -49,7 +49,7 @@ private val KraftColorScheme = lightColorScheme(
     surface = KraftPaper,
     onSurface = DeepEspresso,
     surfaceVariant = KraftCard,
-    onSurfaceVariant = Color(0xFF7C6556),
+    onSurfaceVariant = Color(0xFF6E584A),
     outline = KraftBorder,
     outlineVariant = Color(0xFFD8C6B2),
     error = Color(0xFF8C3B30),
@@ -87,7 +87,7 @@ private val TicketShapes = Shapes(
 
 @Composable
 fun TicketMemoriesTheme(
-    themeMode: AppThemeMode = AppThemeMode.CREAM,
+    themeMode: AppThemeMode = AppThemeMode.PAPER_WARM,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeMode) {

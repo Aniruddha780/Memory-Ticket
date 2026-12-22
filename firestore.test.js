@@ -69,7 +69,6 @@ test("Owner can create, read, partially update, and delete own profile", async (
 
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
 
-  // Partial update preserving immutable userId & createdAt
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       displayName: "Alice Keeper",
@@ -96,7 +95,6 @@ test("Cross-user access, list scraping, shadow fields, and invalid mutations are
   });
 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  // Cross-user read/update/delete denied
   await assertFails(aliceDb.collection("users").doc(BOB_UID).get());
   await assertFails(
     aliceDb.collection("users").doc(BOB_UID).update({
@@ -105,11 +103,7 @@ test("Cross-user access, list scraping, shadow fields, and invalid mutations are
     })
   );
   await assertFails(aliceDb.collection("users").doc(BOB_UID).delete());
-
-  // List collection disabled
   await assertFails(aliceDb.collection("users").get());
-
-  // Shadow/unexpected field rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -121,8 +115,6 @@ test("Cross-user access, list scraping, shadow fields, and invalid mutations are
       updatedAt: created,
     })
   );
-
-  // Oversized displayName & future timestamp rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,

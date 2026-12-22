@@ -9,8 +9,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -105,6 +108,7 @@ import com.example.data.LocalTicketRepository
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.TicketDatabase
 import com.example.data.remote.UserProfileRepository
+import com.example.model.AppThemeMode
 import com.example.ui.theme.TicketMemoriesTheme
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
@@ -133,10 +137,11 @@ fun TicketMemoriesApp(
     currentUserId: String?,
     userEmail: String?,
     userDisplayName: String,
+    userPhotoUrl: String?,
     isAuthInProgress: Boolean,
     authErrorMessage: String?,
     onClearAuthError: () -> Unit,
-    onProfileOpened: () -> Unit,
+    onProfileOpened: (onAuthenticated: () -> Unit) -> Unit,
     onSignInWithGoogle: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -284,13 +289,37 @@ fun TicketMemoriesApp(
 
     val showBottomBar = currentRoute in PrimaryTabs.map { it.route }
 
+    var pendingOpenProfile by rememberSaveable { mutableStateOf(false) }
+
+    fun navigateToProfileNow() {
+        navController.navigate(TicketRoutes.PROFILE) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    LaunchedEffect(currentUserId) {
+        if (currentUserId != null && pendingOpenProfile) {
+            pendingOpenProfile = false
+            navigateToProfileNow()
+        }
+    }
+
     fun switchTab(route: String) {
         if (route == TicketRoutes.CREATE) {
             launchDeviceCamera(editorSlot = null)
             return
         }
-        if (route == TicketRoutes.PROFILE && currentUserId == null && currentRoute != TicketRoutes.PROFILE) {
-            onProfileOpened()
+        if (route == TicketRoutes.PROFILE && currentUserId == null) {
+            pendingOpenProfile = true
+            onProfileOpened {
+                // LaunchedEffect(currentUserId) navigates immediately once auth state commits
+            }
+            return
+        }
+        if (route != TicketRoutes.PROFILE) {
+            pendingOpenProfile = false
         }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -299,7 +328,7 @@ fun TicketMemoriesApp(
         }
     }
 
-    TicketMemoriesTheme(themeMode = preferences.themeMode) {
+    TicketMemoriesTheme(themeMode = AppThemeMode.PAPER_WARM) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
@@ -311,10 +340,26 @@ fun TicketMemoriesApp(
                 NavHost(
                     navController = navController,
                     startDestination = TicketRoutes.HOME,
-                    enterTransition = { fadeIn() },
-                    exitTransition = { fadeOut() },
-                    popEnterTransition = { fadeIn() },
-                    popExitTransition = { fadeOut() },
+                    enterTransition = {
+                        fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(240, easing = FastOutSlowInEasing)
+                            )
+                    },
+                    exitTransition = {
+                        fadeOut(tween(180, easing = FastOutSlowInEasing))
+                    },
+                    popEnterTransition = {
+                        fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(240, easing = FastOutSlowInEasing)
+                            )
+                    },
+                    popExitTransition = {
+                        fadeOut(tween(180, easing = FastOutSlowInEasing))
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
@@ -387,22 +432,41 @@ fun TicketMemoriesApp(
                     }
 
                     composable(TicketRoutes.PROFILE) {
-                        ProfileScreen(
-                            preferences = preferences,
-                            userEmail = userEmail,
-                            isSignedIn = currentUserId != null,
-                            isAuthInProgress = isAuthInProgress,
-                            savedCount = savedTickets.size,
-                            favoriteCount = savedTickets.count { it.isFavorite },
-                            onUpdateDisplayName = viewModel::updateDisplayName,
-                            onUpdateThemeMode = viewModel::updateThemeMode,
-                            onUpdateExportFormat = viewModel::updateDefaultExportFormat,
-                            onUpdateKeepLocalOnly = viewModel::updateKeepLocalOnly,
-                            onUpdateStripMetadata = viewModel::updateStripMetadata,
-                            onClearAllMemories = viewModel::clearAllTickets,
-                            onSignInWithGoogle = onSignInWithGoogle,
-                            onSignOut = onSignOut
-                        )
+                        if (currentUserId == null) {
+                            LaunchedEffect(Unit) {
+                                navController.navigate(TicketRoutes.HOME) {
+                                    popUpTo(TicketRoutes.HOME) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background)
+                            )
+                        } else {
+                            ProfileScreen(
+                                preferences = preferences,
+                                userEmail = userEmail,
+                                userPhotoUrl = userPhotoUrl,
+                                isSignedIn = true,
+                                isAuthInProgress = isAuthInProgress,
+                                savedCount = savedTickets.size,
+                                favoriteCount = savedTickets.count { it.isFavorite },
+                                onUpdateDisplayName = viewModel::updateDisplayName,
+                                onUpdateKeepLocalOnly = viewModel::updateKeepLocalOnly,
+                                onUpdateStripMetadata = viewModel::updateStripMetadata,
+                                onClearAllMemories = viewModel::clearAllTickets,
+                                onSignInWithGoogle = onSignInWithGoogle,
+                                onSignOut = {
+                                    onSignOut()
+                                    navController.navigate(TicketRoutes.HOME) {
+                                        popUpTo(TicketRoutes.HOME) { inclusive = false }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            )
+                        }
                     }
 
                     composable(TicketRoutes.TEMPLATES) {
@@ -424,12 +488,7 @@ fun TicketMemoriesApp(
                                         tint = MaterialTheme.colorScheme.onBackground
                                     )
                                 }
-                                Text(
-                                    text = "Pick a Template",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Spacer(Modifier.weight(1f))
                                 IconButton(
                                     onClick = { launchDeviceCamera(editorSlot = null) },
                                     modifier = Modifier.testTag("templates_retake_camera_button")

@@ -5,9 +5,9 @@ import androidx.compose.ui.graphics.Color
 // Core Ticket Memories vintage booth palette
 val CreamPaper = Color(0xFFFAF8F5)
 val CardLinen = Color(0xFFF3EDE5)
-val WarmBrownInk = Color(0xFF604A3D)
-val DeepEspresso = Color(0xFF47352A)
-val MutedBrown = Color(0xFF9A8575)
+val WarmBrownInk = Color(0xFF554034)
+val DeepEspresso = Color(0xFF3D2D23)
+val MutedBrown = Color(0xFF836E5F)
 val SoftBorder = Color(0xFFC9B8A7)
 val WarmSandAccent = Color(0xFFB99B7B)
 val HairlineDivider = Color(0xFFE3D8CB)

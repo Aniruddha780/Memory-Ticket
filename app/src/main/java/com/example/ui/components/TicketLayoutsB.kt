@@ -339,7 +339,13 @@ internal fun FirstMeetingTicketLayout(
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(draft.timeText, fontFamily = CourierPrimeFamily, fontSize = 9.sp, color = t.mutedInk)
-                Text(draft.serialNumber, fontFamily = CourierPrimeFamily, fontSize = 9.sp, color = t.mutedInk)
+                Text(draft.extraDetail, fontFamily = CourierPrimeFamily, fontSize = 9.sp, color = t.mutedInk)
+            }
+            if (draft.showBarcode || draft.showQrCode) {
+                Spacer(Modifier.height(8.dp))
+                DashedLineHorizontal(color = t.border.copy(alpha = 0.7f))
+                Spacer(Modifier.height(8.dp))
+                TicketStubFooter(draft = draft)
             }
         }
     }
@@ -415,7 +421,11 @@ internal fun PolaroidTicketLayout(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(draft.extraDetail.uppercase(), fontFamily = CourierPrimeFamily, fontSize = 9.sp, color = t.mutedInk)
-                    Text("${draft.dateText} · ${draft.serialNumber.takeLast(4)}", fontFamily = CourierPrimeFamily, fontSize = 9.sp, color = t.accent)
+                    Text(draft.dateText, fontFamily = CourierPrimeFamily, fontSize = 9.sp, color = t.accent)
+                }
+                if (draft.showBarcode || draft.showQrCode) {
+                    Spacer(Modifier.height(8.dp))
+                    TicketStubFooter(draft = draft)
                 }
             }
         }
@@ -609,6 +619,12 @@ internal fun EverydayTicketLayout(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("${draft.location} · ${draft.timeText}", fontFamily = DmSansFamily, fontSize = 10.sp, color = t.accent)
                 Text(draft.names, fontFamily = DmSansFamily, fontSize = 10.sp, color = t.mutedInk)
+            }
+            if (draft.showBarcode || draft.showQrCode) {
+                Spacer(Modifier.height(10.dp))
+                DashedLineHorizontal(color = t.border.copy(alpha = 0.7f))
+                Spacer(Modifier.height(8.dp))
+                TicketStubFooter(draft = draft)
             }
         }
     }

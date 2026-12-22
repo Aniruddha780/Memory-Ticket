@@ -14,7 +14,7 @@ private val Context.dataStore by preferencesDataStore(name = "ticket_memories_pr
 
 data class UserPreferences(
     val displayName: String = "Memory Keeper",
-    val themeMode: AppThemeMode = AppThemeMode.CREAM,
+    val themeMode: AppThemeMode = AppThemeMode.PAPER_WARM,
     val defaultExportFormat: ExportFormat = ExportFormat.PNG,
     val keepLocalOnly: Boolean = true,
     val stripMetadataOnExport: Boolean = true
@@ -34,7 +34,7 @@ class PreferencesRepository(private val context: Context) {
         val formatStr = prefs[Keys.EXPORT_FORMAT]
         UserPreferences(
             displayName = prefs[Keys.DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Memory Keeper",
-            themeMode = AppThemeMode.entries.firstOrNull { it.name == themeStr } ?: AppThemeMode.CREAM,
+            themeMode = AppThemeMode.entries.firstOrNull { it.name == themeStr } ?: AppThemeMode.PAPER_WARM,
             defaultExportFormat = ExportFormat.entries.firstOrNull { it.name == formatStr } ?: ExportFormat.PNG,
             keepLocalOnly = prefs[Keys.KEEP_LOCAL_ONLY] ?: true,
             stripMetadataOnExport = prefs[Keys.STRIP_METADATA] ?: true

@@ -26,11 +26,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -140,18 +138,11 @@ fun TicketPreviewScreen(
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Your Ticket",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = draft.serialNumber,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
+                Text(
+                    text = draft.serialNumber,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
                 Row {
                     if (draft.id != 0L) {
                         IconButton(onClick = onToggleFavorite) {
@@ -248,49 +239,23 @@ fun TicketPreviewScreen(
                         } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                VintageOutlinedButton(
+                                    text = "Share",
+                                    icon = Icons.Outlined.Share,
+                                    onClick = { export(defaultExportFormat, shareAfter = true) },
+                                    testTag = "preview_share_button",
+                                    modifier = Modifier.weight(1f)
+                                )
                                 VintagePrimaryButton(
-                                    text = "PNG",
-                                    icon = Icons.Outlined.Download,
-                                    onClick = { export(ExportFormat.PNG) },
-                                    testTag = "export_png_button",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                VintageOutlinedButton(
-                                    text = "JPEG",
-                                    onClick = { export(ExportFormat.JPEG) },
-                                    testTag = "export_jpeg_button",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                VintageOutlinedButton(
-                                    text = "PDF",
-                                    icon = Icons.Outlined.PictureAsPdf,
-                                    onClick = { export(ExportFormat.PDF) },
-                                    testTag = "export_pdf_button",
+                                    text = if (draft.id == 0L) "Save Ticket" else "Update",
+                                    icon = Icons.Outlined.BookmarkBorder,
+                                    onClick = onSave,
+                                    testTag = "preview_save_button",
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            VintageOutlinedButton(
-                                text = "Share",
-                                icon = Icons.Outlined.Share,
-                                onClick = { export(defaultExportFormat, shareAfter = true) },
-                                testTag = "preview_share_button",
-                                modifier = Modifier.weight(1f)
-                            )
-                            VintagePrimaryButton(
-                                text = if (draft.id == 0L) "Save Ticket" else "Update",
-                                icon = Icons.Outlined.BookmarkBorder,
-                                onClick = onSave,
-                                testTag = "preview_save_button",
-                                modifier = Modifier.weight(1f)
-                            )
                         }
                     }
                 }
