@@ -20,6 +20,9 @@ interface TicketDao {
     @Query("UPDATE tickets SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateFavorite(id: Long, isFavorite: Boolean, updatedAt: Long)
 
+    @Query("UPDATE tickets SET voiceNotePath = :path, voiceNoteDurationMs = :durationMs, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateVoiceNote(id: Long, path: String?, durationMs: Long, updatedAt: Long)
+
     @Query("DELETE FROM tickets WHERE id = :id")
     suspend fun deleteById(id: Long)
 

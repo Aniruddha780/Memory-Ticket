@@ -1,0 +1,361 @@
+# Ticket Memories
+
+> **Little Moments, Forever Memories.**  
+> Transform your favorite photos, moments, and spoken notes into collectible vintage keepsake tickets on Android.
+
+![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(API%2024%2B)-4B372B?style=flat-square&logo=android&logoColor=white)
+![Target SDK](https://img.shields.io/badge/Target%20SDK-37-7A5B47?style=flat-square)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2B%20Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
+![Version](https://img.shields.io/badge/Version-1.0-B54A3A?style=flat-square)
+![Releases](https://img.shields.io/badge/Downloads-GitHub%20Releases%20APK-2EA043?style=flat-square&logo=github&logoColor=white)
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Download Latest APK](#download-latest-apk)
+- [Key Features](#key-features)
+- [All 15 Ticket Templates](#all-15-ticket-templates)
+- [Voice Memories](#voice-memories)
+- [Photo Booth Multi-Shot Experience](#photo-booth-multi-shot-experience)
+- [Automatic AI Photo Verification](#automatic-ai-photo-verification)
+- [First-Launch Welcome & Legal Notice](#first-launch-welcome--legal-notice)
+- [Design & Aesthetic](#design--aesthetic)
+- [Tech Stack & Versions](#tech-stack--versions)
+- [Project Architecture](#project-architecture)
+- [Permissions & Privacy](#permissions--privacy)
+- [Automated APK Releases](#automated-apk-releases)
+- [Building from Source](#building-from-source)
+- [Changelog](#changelog)
+- [License & Notice](#license--notice)
+
+---
+
+## Overview
+
+**Ticket Memories** (`com.aistudio.ticketmemories.vkmrqp`) is a native Android app crafted with **Kotlin**, **Jetpack Compose**, and **Material Design 3**. Built around a warm, tactile **Warm Kraft** paper theme, it turns everyday photos—concerts, trips, coffee runs, birthdays, friendships, and late-night walks—into personalized vintage tickets complete with unique **Code 39 barcodes**, optional QR stamps, verified date/time/location metadata, and **animated voice messages**.
+
+Every ticket, photo, and voice recording stays privately inside your device by default, while optional **Google Sign-In** lets you personalize your profile with your Google account photo and sync preferences.
+
+---
+
+## Download Latest APK
+
+Every change pushed to this repository automatically builds a fresh installable Android APK and publishes it under **Releases** so users can download and install any version directly.
+
+1. Open the **[Releases](../../releases)** tab on GitHub.
+2. Pick the **Latest** release (or any earlier build/version from the list).
+3. Under **Assets**, download the **`.apk`** file (for example, `TicketMemories-v1.0.12.apk` or `TicketMemories-v1.0.0.apk`).
+4. On your Android device (`Android 7.0 / API 24` or newer), tap the downloaded APK file.
+5. If prompted, allow **Install unknown apps** for your browser or file manager, then tap **Install**.
+
+> **Note:** Upgrading from an older build keeps your saved tickets, photos, and voice notes intact (Room database migration v1 → v2 is non-destructive).
+
+---
+
+## Key Features
+
+### Ticket Creation & Customization
+- **15 Hand-Crafted Vintage Templates** organized across classic collections (*All, Trending, Cinema, Travel, Love, Friends, Music, Photo Booth, Minimal, Vintage*).
+- **Free-Page Ticket Canvas** in both the **Editor** and **Preview** screens so every ticket sits cleanly on open Warm Kraft paper without heavy outer boxes.
+- **Zero-Permission Photo Upload** via the native Android Photo Picker (`JPG`, `PNG`, `WEBP`).
+- **Native Camera Capture** using Android `FileProvider` (no extra camera permission required).
+- **Center `+` Creation Menu** offering two clear choices: **Upload Picture** or **Click Picture**.
+- **Full Typography & Styling Controls**: font style selector, text alignment, paper color themes, monochrome film filter, decorative Code 39 barcode toggle, and optional decorative QR stamp toggle.
+- **Empty Personal Message by Default** across all templates so you only add a note when you want one.
+- **Smart Save Changes**: saved tickets display **Save Changes** in the editor and notify you cleanly if no edits were made.
+- **Unique Serial Codes**: every ticket gets a unique 6-digit serial encoded into its barcode, with one-tap regeneration.
+
+### Explore, Memories & Navigation
+- **Smooth Liquid Glass Bottom Navigation Bar** with Home, Explore, centered Create (`+`), Memories, and Profile.
+- **Card-less 2-Column Classic Grids** in both **Explore** and **Memories** for clean visual scanning.
+- **Rounded Pill Search Bars** to filter templates and saved tickets by title, names, location, note, or serial code.
+- **Category Filter Chips** including *All*, *Favourites*, and individual ticket styles.
+- **Audio Indicator Badges**: saved tickets with attached voice messages display a subtle waveform icon in the Memories grid.
+- **Instant Local Storage Warning**: first-time unsigned users get a compact notice explaining that tickets live locally until backed up or exported.
+
+### Sharing, Downloading & Notifications
+- **Native Android Share Sheet** sharing **both** the high-resolution rendered ticket image (with safe `ClipData` and `FLAG_GRANT_READ_URI_PERMISSION`) **and** rich formatted text containing the ticket title, names/venue, date & time, location, extra details, personal message, voice memory duration (if attached), and ticket serial code.
+- **One-Tap Local Download**: saved ticket previews include a **Download** button that writes high-resolution prints directly to `Gallery/Ticket Memories` (PNG/JPEG) or `Documents/Ticket Memories` (PDF).
+- **Minimal Modern Notification Banners**: every in-app alert uses a sleek rounded banner with a clear title, detailed message, matching contextual icon, smooth slide/scale motion, and tap-to-dismiss support.
+
+### Optional Google Account Profile
+- **Google Sign-In via Jetpack Credential Manager** (no anonymous sign-in required to browse or create tickets).
+- **Instant Profile Redirect**: tapping Profile when signed out prompts Google Sign-In and opens your Profile immediately once signed in (and never redirects unexpectedly if cancelled).
+- **Google Account Avatar**: displays your real Google profile picture right in your Profile header.
+- **Cloud Preference Sync**: syncs display name and preferences to Cloud Firestore under authenticated per-user access rules.
+- **Data Control**: edit your display name, inspect saved ticket counts, delete individual memories, clear all local memories, or sign out cleanly.
+
+---
+
+## All 15 Ticket Templates
+
+| # | Template Name | Serial Prefix | Photos Supported | Notes |
+|---:|---|:---:|:---:|---|
+| 1 | **Cinema Ticket** | `CIN` | 1 | Classic theater stub with perforated edge |
+| 2 | **Travel Ticket** | `TRV` | 1 | Boarding-style keepsake with left-aligned details |
+| 3 | **Friendship Ticket** | `FRD` | 1 | Warm memory stub for everyday adventures together |
+| 4 | **Love Memory Ticket** | `LUV` | 1 | Romantic keepsake layout |
+| 5 | **Concert Ticket** | `GIG` | 1 | Live show stub with venue and time |
+| 6 | **Photo Booth Strip** | `PTH` | **4** | Multi-photo strip with multi-select & sequential camera capture |
+| 7 | **Birthday Ticket** | `BDY` | 1 | Celebration stub with date & personal note |
+| 8 | **Adventure Ticket** | `ADV` | 1 | Outdoor & road trip style keepsake |
+| 9 | **Couple Memory Ticket** | `CPL` | 1 | Shared milestone layout |
+| 10 | **Festival Ticket** | `FST` | 1 | Vibrant wristband/pass inspired design |
+| 11 | **First Meeting Ticket** | `FST` | 1 | Special origin-story keepsake |
+| 12 | **Polaroid Ticket** | `PLR` | 1 | Instant film frame with wide bottom chin |
+| 13 | **Retro Train Ticket** | `RLY` | 1 | Vintage railway stub with left-aligned details |
+| 14 | **Everyday Moments** | `DAY` | 1 | Clean minimal stub for daily memories |
+| 15 | **Custom Blank Ticket** | `MEM` | 1 | Flexible all-purpose keepsake template |
+
+---
+
+## Voice Memories
+
+Attach spoken notes directly to any ticket so your memories sound the way they felt:
+
+- **Positioned Right in the Flow**: located right after the **Upload Photo / Camera** buttons and before **Ticket Details** in the Editor, and also accessible directly beneath the ticket on the **Preview** screen.
+- **On-Demand Microphone Permission**: `RECORD_AUDIO` is requested only when you tap **Record** (never on app launch or in the background).
+- **Animated Recording State**:
+  - Multi-layer pulsing warm halo ring responding live to microphone loudness.
+  - Blinking `REC` indicator and tabular elapsed timer (up to `2:00` per clip).
+  - Live 28-bar scrolling audio waveform driven by real-time amplitude.
+  - Tactile **Cancel** and **Attach** controls.
+- **Animated Playback State**:
+  - Play/Pause button with a softly expanding halo ring during playback.
+  - Deterministic 28-bar waveform signature unique to each recording.
+  - Smooth wave animation around the playhead while playing.
+  - **Tap anywhere on the waveform to seek** to any point in the audio.
+  - Re-record and delete controls directly inside the player strip.
+- **Reliable On-Device Storage**:
+  - Recorded as compact AAC audio inside MPEG-4 (`.m4a`, 44.1 kHz, 96 kbps) in app-private storage (`filesDir/voice_notes/`).
+  - Automatically cleaned up when a voice note is replaced/removed, a ticket is deleted, or all memories are cleared.
+  - Directly auto-saved when recording on an already-saved ticket from the Preview screen.
+  - Properly releases `MediaRecorder` and `MediaPlayer` on screen exit.
+
+---
+
+## Photo Booth Multi-Shot Experience
+
+For the **Photo Booth Strip** (`4` frames), Ticket Memories removes all cluttered frame-by-frame controls and streamlines capture into two clean buttons:
+
+- **Select Photos**: pick up to 4 images at once from your device gallery using Android's multi-select Photo Picker.
+- **Camera / Next Shot**: takes photos sequentially one after another—capturing a shot, loading it straight into the live strip, displaying a clean progress notification (e.g., `Photo Booth (1/4)`), and automatically opening the camera for the next shot until all 4 are filled.
+- **Pause Anytime**: pressing Back inside the camera stops the sequence cleanly and keeps every shot you already captured.
+- **Continue Where You Left Off**: if you already added 1–3 photos, tapping **Next Shot** resumes from the next open frame; if all 4 are filled, tapping **Camera** starts a fresh 4-shot retake.
+- **Smart AI Handling**: automatic AI verification runs on the primary frame so follow-up shots load quickly without restarting analysis.
+
+---
+
+## Automatic AI Photo Verification
+
+Whenever you upload or capture a ticket photo, Ticket Memories automatically reads available EXIF metadata (date, time, and approximate GPS location) and runs AI verification via **Firebase AI Logic** (protected by **Firebase App Check**) to:
+
+- Identify a fitting **Ticket Title**.
+- Verify and fill the **Location** (locked read-only in the editor).
+- Verify and fill the **Date & Time** (locked read-only chips in the editor).
+- Display a clean status banner showing *Analyzing*, *Verified*, or *Retry* on transient errors.
+
+---
+
+## First-Launch Welcome & Legal Notice
+
+On a brand-new installation or after clearing app storage, Ticket Memories displays a dedicated **Welcome** screen:
+
+- **Warm Kraft Surface** with subtle paper grain overlay.
+- **Centered App Icon** matching the adaptive launcher icon inside a rounded squircle frame.
+- **Single-Tap Get Started Button**: tapping **Get Started** acts as agreement and enters the app immediately with no extra popup step.
+- **Clickable Legal Links**: underlined **Privacy Policy** and **Terms & Conditions** links sit cleanly beneath the button and open readable full-page documents with back navigation.
+- **Zero-Flash Synchronous Persistence**: acceptance is committed synchronously to private `SharedPreferences` and mirrored to DataStore, and existing installations with saved photos or voice notes skip the screen automatically. Clearing app storage resets it just like any standard Android app.
+
+---
+
+## Design & Aesthetic
+
+- **Default Theme**: **Warm Kraft** (`#F4ECE1` nostalgic linen paper surface, espresso ink `#3D2D23`, terracotta recording accent `#B54A3A`, and subtle paper grain texture).
+- **Edge-to-Edge Layout**: `enableEdgeToEdge()` with safe `WindowInsets` handling across status and navigation bars.
+- **Accessibility**: meaningful `contentDescription` labels, `testTag` hooks on primary interactive elements, and minimum `48.dp` interactive touch targets.
+- **Tactile Motion**: spring-animated ticket reveal in Preview, smooth tab transitions, live waveform recording/playback animations, and floating slide-in notifications.
+
+---
+
+## Tech Stack & Versions
+
+| Category | Technology | Version |
+|---|---|---|
+| Language | Kotlin | `2.4.21` |
+| Android Gradle Plugin | AGP | `9.1.1` |
+| Compile / Target SDK | Android API | `37` |
+| Minimum SDK | Android API | `24` (Android 7.0) |
+| UI Framework | Jetpack Compose BOM + Material 3 | `2026.06.01` |
+| Activity Compose | `androidx.activity:activity-compose` | `1.10.1` |
+| Navigation | Navigation Compose | `2.8.9` |
+| Lifecycle & State | ViewModel + StateFlow + `collectAsStateWithLifecycle` | `2.8.7` |
+| Local Database | Room (KSP `2.3.14`) | `2.7.0` (Schema v2) |
+| Preferences | Jetpack DataStore + SharedPreferences | `1.1.7` |
+| Image Loading | Coil Compose | `2.7.0` |
+| Coroutines | `kotlinx-coroutines-android` / `core` | `1.10.2` |
+| Cloud & AI | Firebase BOM (Firestore, Auth, AI Logic, App Check) | `35.1.0` |
+| Sign-In | Jetpack Credential Manager + Google ID | `1.5.0` / `1.1.1` |
+| Audio | Android `MediaRecorder` & `MediaPlayer` (AAC `.m4a`) | Platform SDK |
+| Testing | JUnit `4.13.2`, Robolectric `4.16.1`, Compose UI Test | — |
+
+---
+
+## Project Architecture
+
+```text
+.
+├── .github/
+│   └── workflows/
+│       └── release-apk.yml          # Builds & attaches APK on every release/push
+├── app/
+│   ├── build.gradle.kts             # App config, signingConfigs, dependencies
+│   └── src/main/
+│       ├── AndroidManifest.xml      # Permissions (RECORD_AUDIO), FileProvider
+│       ├── res/                     # Adaptive launcher icons, sample images, strings
+│       └── java/com/example/
+│           ├── MainActivity.kt      # Edge-to-edge host, App Check, Google Auth
+│           ├── model/
+│           │   └── TicketModels.kt  # TicketTemplateType (15), TicketDraft, themes
+│           ├── data/
+│           │   ├── TicketRepository.kt
+│           │   ├── PhotoMetadataExtractor.kt
+│           │   ├── ai/              # PhotoAiAnalyzer (Firebase AI Logic)
+│           │   ├── audio/           # VoiceNoteRecorder, VoiceNotePlayer, waveforms
+│           │   ├── export/          # TicketExporter (PNG/JPEG/PDF + Share Sheet)
+│           │   ├── local/           # Room DB (v2 + MIGRATION_1_2), DataStore prefs
+│           │   └── remote/          # UserProfileRepository (Firestore)
+│           └── ui/
+│               ├── TicketMemoriesApp.kt
+│               ├── TicketMemoriesViewModel.kt
+│               ├── ai/              # AppCheckInit
+│               ├── auth/            # Credential Manager Google Sign-In
+│               ├── theme/           # Material 3 Warm Kraft color/type/shape system
+│               ├── components/      # Ticket renderers, LiquidGlassBottomBar, VoiceNoteCard
+│               └── screens/
+│                   ├── WelcomeTermsScreen.kt
+│                   ├── HomeScreen.kt
+│                   ├── ExploreScreen.kt
+│                   ├── CreateHubScreen.kt
+│                   ├── MemoriesScreen.kt
+│                   ├── ProfileScreen.kt
+│                   ├── TicketEditorScreen.kt
+│                   └── TicketPreviewScreen.kt
+├── firebase.json
+├── firestore.rules
+├── gradle/libs.versions.toml
+└── README.md
+```
+
+---
+
+## Permissions & Privacy
+
+| Permission / Mechanism | Type | When Requested | Purpose |
+|---|---|---|---|
+| `RECORD_AUDIO` | Runtime (dangerous) | Only when tapping **Record** | Recording voice messages attached to tickets |
+| Android Photo Picker | Zero-permission system UI | When uploading photos | Selecting JPG/PNG/WEBP images without broad storage access |
+| Device Camera (`FileProvider`) | System intent | When tapping **Camera** / **Click Picture** | Capturing photos without requesting `CAMERA` permission |
+| MediaStore Export | Scoped storage | When tapping **Download** | Saving PNG/JPEG to Gallery or PDF to Documents |
+
+- No broad storage permissions (`READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`) are declared or requested.
+- No background audio recording or hidden tracking occurs.
+- No API keys are hardcoded in source code; Firebase AI Logic uses App Check.
+
+---
+
+## Automated APK Releases
+
+This repository includes [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml), which guarantees **every change and version tag publishes a downloadable `.apk` directly on GitHub Releases**:
+
+- **Push to `main`**: automatically builds `TicketMemories-v1.0.<run_number>.apk`, creates a GitHub Release with auto-generated release notes, marks it as **Latest**, and attaches the `.apk`.
+- **Push a version tag (e.g., `git tag v1.2.0 && git push origin v1.2.0`)**: builds `TicketMemories-v1.2.0.apk` and attaches it directly to the `v1.2.0` GitHub Release.
+- **Manual Run (`workflow_dispatch`)**: trigger a fresh build anytime from the **Actions** tab.
+- **Optional Signed Release APK**: if you add these secrets in **GitHub → Settings → Secrets and variables → Actions**, the workflow will also build and attach a signed release APK alongside the debug APK:
+  - `KEYSTORE_BASE64` — Base64-encoded upload keystore (`.jks`)
+  - `STORE_PASSWORD` — Keystore password
+  - `KEY_PASSWORD` — Key password for alias `upload`
+
+> **Default Zero-Config Signing:** Even without any extra GitHub secrets, the workflow safely decodes the repository's `debug.keystore.base64` file so every push immediately produces a valid, installable `.apk` in **Releases** and **Artifacts**.
+
+---
+
+## Building from Source
+
+### Prerequisites
+- **Android Studio** (latest stable supporting AGP `9.1.1`)
+- **JDK 21** (or compatible JDK 11+ bytecode target)
+- **Android SDK 37**
+
+### Steps
+
+1. Clone the repository:
+   ```bash
+   git clone <your-repository-url>
+   cd <repository-folder>
+   ```
+2. Ensure `debug.keystore` exists (if building locally without Android Studio auto-generating it):
+   ```bash
+   base64 -d debug.keystore.base64 > debug.keystore
+   ```
+3. Build the installable debug APK:
+   ```bash
+   ./gradlew :app:assembleDebug
+   ```
+   Output APK: `app/build/outputs/apk/debug/app-debug.apk`
+4. Run local JVM unit tests:
+   ```bash
+   ./gradlew :app:testDebugUnitTest
+   ```
+
+> **Note:** Never commit `.env` or private keystores (`*.jks`, `debug.keystore`) to source control. Manage any custom third-party secrets via environment variables or repository secrets.
+
+---
+
+## Changelog
+
+Every release entry corresponds to a downloadable APK under **[GitHub Releases](../../releases)**.
+
+### `v1.0` — Complete Keepsake Suite
+- **First-Launch Welcome & Legal Flow**
+  - Added Warm Kraft welcome screen featuring the centered app icon.
+  - Made **Get Started** act as direct agreement to open the app right away.
+  - Added clickable **Privacy Policy** and **Terms & Conditions** links opening full-page readable legal documents.
+  - Persisted acceptance synchronously in private `SharedPreferences` (and DataStore) so the screen appears strictly on a brand-new install or after clearing app storage, never flashing on returning launches.
+- **Animated Voice Messages (New Feature)**
+  - Added on-demand microphone recording (`RECORD_AUDIO`) saving AAC `.m4a` clips in app-private storage.
+  - Added live recording animation with pulsing amplitude halo, blinking `REC` badge, timer (max `2:00`), and scrolling 28-bar waveform.
+  - Added interactive playback with glowing play halo, deterministic waveform signature per clip, wave animation while playing, and tap-to-seek scrubbing.
+  - Placed the **Voice Message** box right after the **Upload Photo / Camera** buttons and before **Ticket Details** in the Editor, and directly below the ticket in **Preview**.
+  - Added non-destructive Room migration (`v1 → v2`) so existing saved tickets are preserved.
+  - Added subtle waveform badges on saved tickets with voice memories in the **Memories** grid and included voice duration metadata in shared text.
+- **Photo Booth Sequential Capture**
+  - Removed the `F1–F4` frame selector chips and the extra Upload/Camera buttons beneath them.
+  - Added sequential multi-shot camera capture: takes one photo, loads it immediately into the strip, then opens the camera for the next shot until all 4 frames are filled (or pauses cleanly if cancelled).
+  - Kept multi-select gallery picking strictly for the 4-frame Photo Booth Strip template.
+- **Editor, Preview, Share & Notifications Polish**
+  - Removed the Zoom bar and Template Layout chip row from the Editor.
+  - Removed top-right Camera and Gallery buttons from the Templates selection screen.
+  - Upgraded **Share** to use Android's native share sheet with **both** the high-res ticket image and rich detailed text.
+  - Replaced the Preview **Update** button (for saved tickets) with a **Download** button that saves prints directly to local device storage.
+  - Redesigned all in-app notifications into minimal modern banners with titles, detailed messages, matching icons, and tap-to-dismiss.
+- **Automatic AI Photo Verification**
+  - Integrated Firebase AI Logic with Firebase App Check and EXIF extraction to auto-identify ticket title, location, date, and time.
+  - Locked verified Location, Date, and Time fields in the editor and left Personal Message empty by default across all templates.
+- **Core UI & Profile Refinements**
+  - Standardized Warm Kraft theme, rounded pill search bars, smooth bottom navigation transitions, card-less 2-column Explore & Memories grids, and free-page ticket viewing.
+  - Added Google Sign-In via Credential Manager with instant post-login Profile navigation and Google account avatar display.
+  - Added **Save Changes** feedback in the editor when no edits were made.
+- **Automated Releases**
+  - Added GitHub Actions workflow to build and attach a downloadable `.apk` file to every GitHub Release automatically.
+
+---
+
+## License & Notice
+
+Ticket Memories generates artistic digital keepsakes and collectible stubs. Generated tickets are **not** valid passes for transit, concerts, venues, events, or official identification.
+
+All sample images bundled in the app are static UI artwork. Users retain ownership of all photos, text, and voice messages they create or import.

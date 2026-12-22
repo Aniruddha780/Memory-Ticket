@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TicketEntity::class], version = 1, exportSchema = false)
+@Database(entities = [TicketEntity::class], version = 2, exportSchema = false)
 abstract class TicketDatabase : RoomDatabase() {
     abstract fun ticketDao(): TicketDao
 
@@ -13,15 +15,26 @@ abstract class TicketDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: TicketDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tickets ADD COLUMN voiceNotePath TEXT")
+                db.execSQL("ALTER TABLE tickets ADD COLUMN voiceNoteDurationMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): TicketDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     TicketDatabase::class.java,
                     "ticket_memories.db"
-                ).fallbackToDestructiveMigration(dropAllTables = true).build().also {
-                    INSTANCE = it
-                }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also {
+                        INSTANCE = it
+                    }
             }
         }
     }

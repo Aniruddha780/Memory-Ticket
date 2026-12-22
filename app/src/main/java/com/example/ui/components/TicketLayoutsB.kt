@@ -318,23 +318,25 @@ internal fun FirstMeetingTicketLayout(
                     .aspectRatio(1.38f)
                     .border(1.dp, t.border)
             )
-            Spacer(Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(0.8.dp, t.border, RoundedCornerShape(6.dp))
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = "“${draft.message}”",
-                    fontFamily = PlayfairDisplayFamily,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = t.ink,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (draft.message.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.8.dp, t.border, RoundedCornerShape(6.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "“${draft.message}”",
+                        fontFamily = PlayfairDisplayFamily,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = t.ink,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -25,6 +25,8 @@ interface TicketRepository {
     suspend fun getTicket(id: Long): TicketDraft?
     suspend fun saveTicket(draft: TicketDraft): Long
     suspend fun setFavorite(id: Long, favorite: Boolean)
+    suspend fun updateVoiceNote(id: Long, path: String?, durationMs: Long)
+    suspend fun deleteVoiceNoteFile(path: String?)
     suspend fun deleteTicket(id: Long)
     suspend fun clearAll()
     suspend fun persistPhotoUri(uri: Uri): String?
@@ -38,6 +40,9 @@ class LocalTicketRepository(
 
     private val photosDir: File
         get() = File(context.filesDir, "photos").apply { if (!exists()) mkdirs() }
+
+    private val voiceNotesDir: File
+        get() = File(context.filesDir, "voice_notes").apply { if (!exists()) mkdirs() }
 
     override val tickets: Flow<List<TicketDraft>> =
         dao.observeAll().map { entities -> entities.map { it.toDomain() } }
@@ -66,7 +71,22 @@ class LocalTicketRepository(
         dao.updateFavorite(id, favorite, System.currentTimeMillis())
     }
 
+    override suspend fun updateVoiceNote(id: Long, path: String?, durationMs: Long) {
+        dao.updateVoiceNote(id, path, durationMs, System.currentTimeMillis())
+    }
+
+    override suspend fun deleteVoiceNoteFile(path: String?) {
+        if (path.isNullOrBlank()) return
+        withContext(Dispatchers.IO) {
+            runCatching { File(path).takeIf { it.exists() }?.delete() }
+        }
+    }
+
     override suspend fun deleteTicket(id: Long) = withContext(Dispatchers.IO) {
+        val existing = dao.getById(id)
+        existing?.voiceNotePath?.let { path ->
+            runCatching { File(path).takeIf { it.exists() }?.delete() }
+        }
         dao.deleteById(id)
     }
 
@@ -74,6 +94,7 @@ class LocalTicketRepository(
         withContext(Dispatchers.IO) {
             dao.deleteAll()
             photosDir.listFiles()?.forEach { it.delete() }
+            voiceNotesDir.listFiles()?.forEach { it.delete() }
         }
     }
 

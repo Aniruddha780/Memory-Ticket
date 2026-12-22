@@ -29,45 +29,38 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.PhotoAiState
 import com.example.model.TicketAlign
 import com.example.model.TicketColorTheme
 import com.example.model.TicketDraft
@@ -77,19 +70,22 @@ import com.example.ui.components.DashedLineHorizontal
 import com.example.ui.components.TicketArtwork
 import com.example.ui.components.VintageOutlinedButton
 import com.example.ui.components.VintagePrimaryButton
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import com.example.ui.components.VoiceNoteCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TicketEditorScreen(
     draft: TicketDraft,
     isSaving: Boolean,
+    photoAiState: PhotoAiState,
+    onRetryAiVerification: () -> Unit,
     onUpdateDraft: ((TicketDraft) -> TicketDraft) -> Unit,
-    onPickPhotoUri: (android.net.Uri, Int) -> Unit,
+    onPickPhotoUri: (android.net.Uri) -> Unit,
+    onPickMultiplePhotos: (List<android.net.Uri>) -> Unit,
     onOpenCamera: () -> Unit,
+    onVoiceNoteAttached: (String, Long) -> Unit,
+    onVoiceNoteRemoved: () -> Unit,
+    onShowMessage: (String) -> Unit,
     onSaveTicket: () -> Unit,
     onPreviewTicket: () -> Unit,
     onBackToTemplates: () -> Unit,
@@ -97,17 +93,23 @@ fun TicketEditorScreen(
 ) {
     BackHandler(onBack = onBackToTemplates)
 
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
-    var activePhotoSlot by remember { mutableIntStateOf(0) }
-
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            onPickPhotoUri(uri, activePhotoSlot)
+            onPickPhotoUri(uri)
         }
     }
+
+    val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onPickMultiplePhotos(uris)
+        }
+    }
+
+    val isMultiPhotoTemplate = draft.templateType.maxPhotos > 1
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -145,170 +147,96 @@ fun TicketEditorScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Live Ticket Preview
+            // Live Ticket Preview directly on the free page
             item {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Box(modifier = Modifier.padding(14.dp)) {
-                        TicketArtwork(
-                            draft = draft,
-                            enablePhotoPanZoom = true,
-                            onPhotoTransform = { scale, ox, oy ->
-                                onUpdateDraft {
-                                    it.copy(
-                                        photoScale = scale,
-                                        photoOffsetX = ox,
-                                        photoOffsetY = oy
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
+                TicketArtwork(
+                    draft = draft,
+                    enablePhotoPanZoom = true,
+                    onPhotoTransform = { scale, ox, oy ->
+                        onUpdateDraft {
+                            it.copy(
+                                photoScale = scale,
+                                photoOffsetX = ox,
+                                photoOffsetY = oy
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                )
+            }
+
+            // Automatic AI photo verification status
+            item {
+                AiVerificationBanner(
+                    state = photoAiState,
+                    hasPhoto = draft.primaryPhotoPath != null,
+                    onRetry = onRetryAiVerification
+                )
             }
 
             // Photo Controls
             item {
-                SectionLabel("Photograph")
+                val photoCount = draft.photoPaths.size.coerceAtMost(draft.templateType.maxPhotos)
+                SectionLabel(
+                    if (isMultiPhotoTemplate) "Photographs ($photoCount/${draft.templateType.maxPhotos})"
+                    else "Photograph"
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     VintageOutlinedButton(
-                        text = if (draft.primaryPhotoPath == null) "Upload Photo" else "Replace Photo",
+                        text = when {
+                            isMultiPhotoTemplate -> "Select Photos"
+                            draft.primaryPhotoPath == null -> "Upload Photo"
+                            else -> "Replace Photo"
+                        },
                         icon = Icons.Outlined.PhotoLibrary,
                         onClick = {
-                            activePhotoSlot = 0
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            if (isMultiPhotoTemplate) {
+                                multiPhotoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            } else {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         },
                         testTag = "editor_upload_photo_button",
                         modifier = Modifier.weight(1f)
                     )
                     VintageOutlinedButton(
-                        text = "Camera",
+                        text = if (isMultiPhotoTemplate && photoCount in 1 until draft.templateType.maxPhotos) {
+                            "Next Shot"
+                        } else {
+                            "Camera"
+                        },
                         icon = Icons.Outlined.CameraAlt,
                         onClick = onOpenCamera,
                         testTag = "editor_camera_button",
-                        modifier = Modifier.weight(0.65f)
+                        modifier = Modifier.weight(0.75f)
                     )
-                }
-
-                // Multi-photo strip slots for Photo Booth
-                if (draft.templateType == TicketTemplateType.PHOTO_BOOTH) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Photo Booth Strip Frames (tap to fill each):",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (slot in 0..3) {
-                            val filled = draft.photoPaths.getOrNull(slot) != null
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        activePhotoSlot = slot
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                Text(
-                                    text = "Frame ${slot + 1}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Zoom",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Slider(
-                        value = draft.photoScale,
-                        onValueChange = { z -> onUpdateDraft { it.copy(photoScale = z) } },
-                        valueRange = 1f..3f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp)
-                    )
-                    IconButton(
-                        onClick = {
-                            onUpdateDraft {
-                                it.copy(photoScale = 1f, photoOffsetX = 0f, photoOffsetY = 0f)
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CenterFocusStrong,
-                            contentDescription = "Reset photo crop",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
 
-            // Switch Template Style quickly
+            item { DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant) }
+
+            // Voice Memory Recorder & Animated Player
             item {
-                SectionLabel("Template Layout")
+                SectionLabel("Voice Message")
                 Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(TicketTemplateType.entries, key = { it.name }) { tpl ->
-                        val active = tpl == draft.templateType
-                        Surface(
-                            modifier = Modifier.clickable {
-                                onUpdateDraft { current ->
-                                    current.copy(
-                                        templateType = tpl,
-                                        fontStyle = tpl.defaultFont
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(
-                                1.dp,
-                                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                            )
-                        ) {
-                            Text(
-                                text = tpl.shortName,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                            )
-                        }
-                    }
-                }
+                VoiceNoteCard(
+                    voiceNotePath = draft.voiceNotePath,
+                    voiceNoteDurationMs = draft.voiceNoteDurationMs,
+                    onVoiceNoteAttached = onVoiceNoteAttached,
+                    onVoiceNoteRemoved = onVoiceNoteRemoved,
+                    onShowMessage = onShowMessage,
+                    compactEmptyPrompt = false
+                )
             }
 
             item { DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant) }
@@ -341,22 +269,38 @@ fun TicketEditorScreen(
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = draft.location,
-                    onValueChange = { v -> onUpdateDraft { it.copy(location = v) } },
-                    label = { Text("Location / Route") },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Location (AI-verified · locked)") },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = "Location is locked",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_location_locked")
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { showDatePicker = true },
+                            .testTag("editor_date_locked"),
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
@@ -364,7 +308,7 @@ fun TicketEditorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.CalendarToday,
-                                contentDescription = "Pick date",
+                                contentDescription = "Verified date",
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -372,17 +316,24 @@ fun TicketEditorScreen(
                             Text(
                                 text = draft.dateText,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "Date is locked",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
                     Surface(
                         modifier = Modifier
                             .weight(0.9f)
-                            .clickable { showTimePicker = true },
+                            .testTag("editor_time_locked"),
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
@@ -390,7 +341,7 @@ fun TicketEditorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Schedule,
-                                contentDescription = "Pick time",
+                                contentDescription = "Verified time",
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -398,7 +349,14 @@ fun TicketEditorScreen(
                             Text(
                                 text = draft.timeText,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "Time is locked",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
@@ -418,11 +376,14 @@ fun TicketEditorScreen(
                     value = draft.message,
                     onValueChange = { v -> onUpdateDraft { it.copy(message = v) } },
                     label = { Text("Personal message") },
+                    placeholder = { Text("Optional note for this memory") },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(14.dp),
                     colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_message_input")
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -596,56 +557,116 @@ fun TicketEditorScreen(
         }
     }
 
-    if (showDatePicker) {
-        val state = rememberDatePickerState()
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        state.selectedDateMillis?.let { millis ->
-                            val formatter = SimpleDateFormat("MMM dd, yyyy", Locale.US).apply {
-                                timeZone = TimeZone.getTimeZone("UTC")
-                            }
-                            onUpdateDraft { it.copy(dateText = formatter.format(Date(millis))) }
-                        }
-                        showDatePicker = false
-                    }
-                ) { Text("Done") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = state)
-        }
-    }
+}
 
-    if (showTimePicker) {
-        val state = rememberTimePickerState(initialHour = 19, initialMinute = 30)
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title = { Text("Select Time", style = MaterialTheme.typography.titleLarge) },
-            text = { TimePicker(state = state) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val hour12 = when {
-                            state.hour == 0 -> 12
-                            state.hour > 12 -> state.hour - 12
-                            else -> state.hour
-                        }
-                        val amPm = if (state.hour >= 12) "PM" else "AM"
-                        val text = String.format(Locale.US, "%02d:%02d %s", hour12, state.minute, amPm)
-                        onUpdateDraft { it.copy(timeText = text) }
-                        showTimePicker = false
+@Composable
+private fun AiVerificationBanner(
+    state: PhotoAiState,
+    hasPhoto: Boolean,
+    onRetry: () -> Unit
+) {
+    val containerColor = when (state) {
+        is PhotoAiState.Error -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+        is PhotoAiState.Verified -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(
+            1.dp,
+            if (state is PhotoAiState.Error) MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("editor_ai_status_banner")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            when (state) {
+                is PhotoAiState.Analyzing -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Verifying photo with AI — identifying title, location, date & time…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                is PhotoAiState.Verified -> {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = "AI verified",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (state.result.isVerified) "Verified automatically by AI" else "Photo checked by AI",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = state.result.verificationNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                ) { Text("Done") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
+                }
+
+                is PhotoAiState.Error -> {
+                    Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = "AI verification error",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.testTag("editor_ai_retry_button")
+                    ) {
+                        Text("Retry", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
+                is PhotoAiState.Idle -> {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = if (hasPhoto) {
+                            "Location, date & time are locked to photo verification."
+                        } else {
+                            "Add a photo to automatically verify title, location, date & time."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-        )
+        }
     }
 }
 

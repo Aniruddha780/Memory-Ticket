@@ -17,7 +17,8 @@ data class UserPreferences(
     val themeMode: AppThemeMode = AppThemeMode.PAPER_WARM,
     val defaultExportFormat: ExportFormat = ExportFormat.PNG,
     val keepLocalOnly: Boolean = true,
-    val stripMetadataOnExport: Boolean = true
+    val stripMetadataOnExport: Boolean = true,
+    val hasAcceptedTerms: Boolean = false
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -27,17 +28,49 @@ class PreferencesRepository(private val context: Context) {
         val EXPORT_FORMAT = stringPreferencesKey("export_format")
         val KEEP_LOCAL_ONLY = booleanPreferencesKey("keep_local_only")
         val STRIP_METADATA = booleanPreferencesKey("strip_metadata")
+        val HAS_ACCEPTED_TERMS = booleanPreferencesKey("has_accepted_terms")
+    }
+
+    private val onboardingPrefs by lazy {
+        context.applicationContext.getSharedPreferences(ONBOARDING_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    /**
+     * Synchronous check so app startup never flashes or re-shows the Get Started screen once accepted.
+     * Also returns true if the device already has saved ticket photos or voice notes from prior use.
+     * Cleared automatically by Android when app storage is cleared or on a fresh install.
+     */
+    fun hasAcceptedTermsSync(): Boolean {
+        if (onboardingPrefs.getBoolean(KEY_TERMS_ACCEPTED, false)) return true
+        val hasSavedPhotos = java.io.File(context.filesDir, "photos")
+            .listFiles()?.isNotEmpty() == true
+        val hasSavedVoiceNotes = java.io.File(context.filesDir, "voice_notes")
+            .listFiles()?.isNotEmpty() == true
+        if (hasSavedPhotos || hasSavedVoiceNotes) {
+            onboardingPrefs.edit().putBoolean(KEY_TERMS_ACCEPTED, true).commit()
+            return true
+        }
+        return false
+    }
+
+    fun markTermsAcceptedSync() {
+        onboardingPrefs.edit().putBoolean(KEY_TERMS_ACCEPTED, true).commit()
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         val themeStr = prefs[Keys.THEME_MODE]
         val formatStr = prefs[Keys.EXPORT_FORMAT]
+        val acceptedFromDataStore = prefs[Keys.HAS_ACCEPTED_TERMS] ?: false
+        if (acceptedFromDataStore && !onboardingPrefs.getBoolean(KEY_TERMS_ACCEPTED, false)) {
+            onboardingPrefs.edit().putBoolean(KEY_TERMS_ACCEPTED, true).commit()
+        }
         UserPreferences(
             displayName = prefs[Keys.DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Memory Keeper",
             themeMode = AppThemeMode.entries.firstOrNull { it.name == themeStr } ?: AppThemeMode.PAPER_WARM,
             defaultExportFormat = ExportFormat.entries.firstOrNull { it.name == formatStr } ?: ExportFormat.PNG,
             keepLocalOnly = prefs[Keys.KEEP_LOCAL_ONLY] ?: true,
-            stripMetadataOnExport = prefs[Keys.STRIP_METADATA] ?: true
+            stripMetadataOnExport = prefs[Keys.STRIP_METADATA] ?: true,
+            hasAcceptedTerms = acceptedFromDataStore || onboardingPrefs.getBoolean(KEY_TERMS_ACCEPTED, false)
         )
     }
 
@@ -59,5 +92,15 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun updateStripMetadata(enabled: Boolean) {
         context.dataStore.edit { it[Keys.STRIP_METADATA] = enabled }
+    }
+
+    suspend fun acceptTerms() {
+        markTermsAcceptedSync()
+        context.dataStore.edit { it[Keys.HAS_ACCEPTED_TERMS] = true }
+    }
+
+    companion object {
+        private const val ONBOARDING_PREFS_NAME = "ticket_memories_onboarding"
+        private const val KEY_TERMS_ACCEPTED = "terms_accepted"
     }
 }

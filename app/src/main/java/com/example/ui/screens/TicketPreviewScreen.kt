@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -55,6 +56,7 @@ import com.example.ui.components.CapturableTicketContainer
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.VintageOutlinedButton
 import com.example.ui.components.VintagePrimaryButton
+import com.example.ui.components.VoiceNoteCard
 import com.example.ui.components.captureViewToHighResBitmap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +68,8 @@ fun TicketPreviewScreen(
     onSave: () -> Unit,
     onEdit: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onVoiceNoteAttached: (String, Long) -> Unit,
+    onVoiceNoteRemoved: () -> Unit,
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -85,7 +89,7 @@ fun TicketPreviewScreen(
 
     fun export(format: ExportFormat, shareAfter: Boolean = false) {
         val view = ticketHostView ?: run {
-            onShowMessage("Ticket is still rendering, please try again.")
+            onShowMessage("Still Rendering | Your ticket preview is finishing up. Please try again in a moment.")
             return
         }
         scope.launch {
@@ -93,7 +97,7 @@ fun TicketPreviewScreen(
             val bitmap = captureViewToHighResBitmap(view, scaleFactor = 2.4f)
             if (bitmap == null) {
                 isExporting = false
-                onShowMessage("Could not capture ticket preview.")
+                onShowMessage("Preview Error | Could not capture your ticket image right now. Please try again.")
                 return@launch
             }
             val result = TicketExporter.saveAndPrepareShare(
@@ -105,9 +109,17 @@ fun TicketPreviewScreen(
             )
             bitmap.recycle()
             isExporting = false
-            onShowMessage(result.displayMessage)
             if (shareAfter && result.success && result.shareUri != null && result.mimeType != null) {
-                TicketExporter.launchShareSheet(context, result.shareUri, result.mimeType, draft.title)
+                onShowMessage("Ready to Share | Opening share menu with your ticket image and details.")
+                TicketExporter.launchShareSheet(
+                    context = context,
+                    uri = result.shareUri,
+                    mimeType = result.mimeType,
+                    title = draft.title,
+                    detailedText = TicketExporter.buildShareText(draft)
+                )
+            } else {
+                onShowMessage(result.displayMessage)
             }
         }
     }
@@ -199,7 +211,19 @@ fun TicketPreviewScreen(
                     )
                 }
 
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
+
+                // Animated Voice Memory Player / Recorder
+                VoiceNoteCard(
+                    voiceNotePath = draft.voiceNotePath,
+                    voiceNoteDurationMs = draft.voiceNoteDurationMs,
+                    onVoiceNoteAttached = onVoiceNoteAttached,
+                    onVoiceNoteRemoved = onVoiceNoteRemoved,
+                    onShowMessage = onShowMessage,
+                    compactEmptyPrompt = true
+                )
+
+                Spacer(Modifier.height(16.dp))
 
                 // Export Actions Card
                 Surface(
@@ -248,13 +272,23 @@ fun TicketPreviewScreen(
                                     testTag = "preview_share_button",
                                     modifier = Modifier.weight(1f)
                                 )
-                                VintagePrimaryButton(
-                                    text = if (draft.id == 0L) "Save Ticket" else "Update",
-                                    icon = Icons.Outlined.BookmarkBorder,
-                                    onClick = onSave,
-                                    testTag = "preview_save_button",
-                                    modifier = Modifier.weight(1f)
-                                )
+                                if (draft.id == 0L) {
+                                    VintagePrimaryButton(
+                                        text = "Save Ticket",
+                                        icon = Icons.Outlined.BookmarkBorder,
+                                        onClick = onSave,
+                                        testTag = "preview_save_button",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    VintagePrimaryButton(
+                                        text = "Download",
+                                        icon = Icons.Outlined.Download,
+                                        onClick = { export(defaultExportFormat, shareAfter = false) },
+                                        testTag = "preview_download_button",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }

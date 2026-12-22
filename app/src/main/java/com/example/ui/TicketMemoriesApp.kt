@@ -48,26 +48,36 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,12 +109,14 @@ import com.example.ui.screens.MemoriesScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TicketEditorScreen
 import com.example.ui.screens.TicketPreviewScreen
+import com.example.ui.screens.WelcomeTermsScreen
 import java.io.File
 import java.util.UUID
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.LocalTicketRepository
+import com.example.data.PhotoMetadataExtractor
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.TicketDatabase
 import com.example.data.remote.UserProfileRepository
@@ -112,6 +124,7 @@ import com.example.model.AppThemeMode
 import com.example.ui.theme.TicketMemoriesTheme
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 object TicketRoutes {
     const val HOME = "home"
@@ -132,6 +145,7 @@ private val PrimaryTabs = listOf(
     GlassNavItem(TicketRoutes.PROFILE, "Profile", Icons.Outlined.PersonOutline, Icons.Filled.Person, "nav_profile")
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TicketMemoriesApp(
     currentUserId: String?,
@@ -159,7 +173,8 @@ fun TicketMemoriesApp(
                         dao = TicketDatabase.getInstance(app).ticketDao()
                     ),
                     preferencesRepository = PreferencesRepository(app),
-                    userProfileRepository = UserProfileRepository(db)
+                    userProfileRepository = UserProfileRepository(db),
+                    metadataExtractor = PhotoMetadataExtractor(app)
                 )
             }
         }
@@ -180,11 +195,13 @@ fun TicketMemoriesApp(
     val currentRoute = backStackEntry?.destination?.route ?: TicketRoutes.HOME
 
     val savedTickets by viewModel.savedTickets.collectAsStateWithLifecycle()
+    val hasAcceptedTerms by viewModel.hasAcceptedTerms.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val currentDraft by viewModel.currentDraft.collectAsStateWithLifecycle()
     val pendingPhotoPath by viewModel.pendingPhotoPath.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+    val photoAiState by viewModel.photoAiState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
 
@@ -204,9 +221,14 @@ fun TicketMemoriesApp(
     }
 
     // Native device Camera capture via FileProvider URI (no in-app camera or CAMERA permission needed)
+    val coroutineScope = rememberCoroutineScope()
     var pendingCaptureUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
     var captureForEditorSlot by rememberSaveable { mutableStateOf<Int?>(null) }
+    var captureSequenceMax by rememberSaveable { mutableStateOf(1) }
+    var captureSequenceTaken by rememberSaveable { mutableStateOf(0) }
+
+    var launchCameraCallback: ((Int?, Int, Boolean) -> Unit)? = null
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -214,14 +236,53 @@ fun TicketMemoriesApp(
         val capturedUri = pendingCaptureUriString?.let(Uri::parse)
         val tempFilePath = pendingCapturePath
         val editorSlot = captureForEditorSlot
+        val maxPhotos = captureSequenceMax
+        val takenBefore = captureSequenceTaken
         pendingCaptureUriString = null
         pendingCapturePath = null
         captureForEditorSlot = null
 
         if (success && capturedUri != null) {
             if (editorSlot != null) {
-                viewModel.setDraftPhotoFromUri(capturedUri, editorSlot)
+                val isMultiSequence = maxPhotos > 1
+                val nextSlot = editorSlot + 1
+                val hasMoreShots = isMultiSequence && nextSlot < maxPhotos
+                val takenNow = takenBefore + 1
+                val shouldRunAi = !isMultiSequence || editorSlot == 0
+
+                if (hasMoreShots) {
+                    captureSequenceTaken = takenNow
+                } else {
+                    captureSequenceTaken = 0
+                    captureSequenceMax = 1
+                }
+
+                viewModel.setDraftPhotoFromUri(
+                    uri = capturedUri,
+                    slotIndex = editorSlot,
+                    runAiVerification = shouldRunAi,
+                    onLoaded = { savedPath ->
+                        if (savedPath == null) {
+                            captureSequenceTaken = 0
+                            captureSequenceMax = 1
+                        } else if (hasMoreShots) {
+                            viewModel.showToast(
+                                "Photo Booth (${editorSlot + 1}/$maxPhotos) | Photo loaded. Opening camera for shot ${nextSlot + 1}."
+                            )
+                            coroutineScope.launch {
+                                delay(450L)
+                                launchCameraCallback?.invoke(nextSlot, maxPhotos, false)
+                            }
+                        } else if (isMultiSequence) {
+                            viewModel.showToast(
+                                "Photo Booth Ready | All $maxPhotos photos captured and loaded into your strip."
+                            )
+                        }
+                    }
+                )
             } else {
+                captureSequenceTaken = 0
+                captureSequenceMax = 1
                 viewModel.setPendingPhotoFromUri(capturedUri) { savedPath ->
                     if (savedPath != null) {
                         navController.navigate(TicketRoutes.TEMPLATES) {
@@ -230,17 +291,36 @@ fun TicketMemoriesApp(
                     }
                 }
             }
-        } else if (tempFilePath != null) {
-            runCatching { File(tempFilePath).delete() }
+        } else {
+            if (tempFilePath != null) {
+                runCatching { File(tempFilePath).delete() }
+            }
+            if (editorSlot != null && maxPhotos > 1 && takenBefore > 0) {
+                viewModel.showToast(
+                    "Capture Paused | Kept your $takenBefore captured photo${if (takenBefore == 1) "" else "s"} in the strip."
+                )
+            }
+            captureSequenceTaken = 0
+            captureSequenceMax = 1
         }
     }
 
-    fun launchDeviceCamera(editorSlot: Int? = null) {
+    fun launchDeviceCamera(
+        editorSlot: Int? = null,
+        maxSequencePhotos: Int = 1,
+        resetSequenceCount: Boolean = true
+    ) {
         val (uri, filePath) = createTempCameraUri(context)
         if (uri == null || filePath == null) {
-            viewModel.showToast("Could not prepare camera storage.")
+            captureSequenceTaken = 0
+            captureSequenceMax = 1
+            viewModel.showToast("Storage Error | Could not prepare temporary storage for the camera photo.")
             return
         }
+        if (resetSequenceCount) {
+            captureSequenceTaken = 0
+        }
+        captureSequenceMax = maxSequencePhotos
         pendingCaptureUriString = uri.toString()
         pendingCapturePath = filePath
         captureForEditorSlot = editorSlot
@@ -250,8 +330,10 @@ fun TicketMemoriesApp(
             pendingCaptureUriString = null
             pendingCapturePath = null
             captureForEditorSlot = null
+            captureSequenceTaken = 0
+            captureSequenceMax = 1
             runCatching { File(filePath).delete() }
-            viewModel.showToast("No camera app found — opening photo picker.")
+            viewModel.showToast("Camera Unavailable | No camera app was found, so the photo picker is opening instead.")
             galleryPicker.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
@@ -259,14 +341,23 @@ fun TicketMemoriesApp(
             pendingCaptureUriString = null
             pendingCapturePath = null
             captureForEditorSlot = null
+            captureSequenceTaken = 0
+            captureSequenceMax = 1
             runCatching { File(filePath).delete() }
-            viewModel.showToast("Unable to open device camera.")
+            viewModel.showToast("Camera Error | Unable to open your device camera right now. Please try again.")
         }
+    }
+    launchCameraCallback = { slot, maxPhotos, resetCount ->
+        launchDeviceCamera(
+            editorSlot = slot,
+            maxSequencePhotos = maxPhotos,
+            resetSequenceCount = resetCount
+        )
     }
 
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
-            delay(2800)
+            delay(3400)
             viewModel.clearToast()
         }
     }
@@ -274,6 +365,7 @@ fun TicketMemoriesApp(
     var hasDismissedFirstSaveWarning by rememberSaveable { mutableStateOf(false) }
     var showLocalStorageWarning by remember { mutableStateOf(false) }
     var pendingSaveOnSuccess by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showCreateChoiceSheet by remember { mutableStateOf(false) }
 
     fun requestSaveDraft(onSaved: () -> Unit = {}) {
         val shouldWarn = currentUserId == null &&
@@ -320,7 +412,7 @@ fun TicketMemoriesApp(
 
     fun switchTab(route: String) {
         if (route == TicketRoutes.CREATE) {
-            launchDeviceCamera(editorSlot = null)
+            showCreateChoiceSheet = true
             return
         }
         if (route == TicketRoutes.PROFILE && currentUserId == null) {
@@ -343,6 +435,11 @@ fun TicketMemoriesApp(
     }
 
     TicketMemoriesTheme(themeMode = AppThemeMode.PAPER_WARM) {
+        if (!hasAcceptedTerms) {
+            WelcomeTermsScreen(onAccepted = viewModel::acceptTerms)
+            return@TicketMemoriesTheme
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
@@ -502,31 +599,6 @@ fun TicketMemoriesApp(
                                         tint = MaterialTheme.colorScheme.onBackground
                                     )
                                 }
-                                Spacer(Modifier.weight(1f))
-                                IconButton(
-                                    onClick = { launchDeviceCamera(editorSlot = null) },
-                                    modifier = Modifier.testTag("templates_retake_camera_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CameraAlt,
-                                        contentDescription = "Retake photo with camera",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        galleryPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("templates_pick_gallery_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.PhotoLibrary,
-                                        contentDescription = "Choose photo from gallery",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
                             }
                             ExploreScreen(
                                 previewPhotoPath = pendingPhotoPath,
@@ -545,9 +617,46 @@ fun TicketMemoriesApp(
                         TicketEditorScreen(
                             draft = currentDraft,
                             isSaving = isSaving,
+                            photoAiState = photoAiState,
+                            onRetryAiVerification = viewModel::retryPhotoVerification,
                             onUpdateDraft = viewModel::updateDraft,
-                            onPickPhotoUri = viewModel::setDraftPhotoFromUri,
-                            onOpenCamera = { launchDeviceCamera(editorSlot = 0) },
+                            onPickPhotoUri = { uri ->
+                                viewModel.setDraftPhotoFromUri(uri, slotIndex = 0, runAiVerification = true)
+                            },
+                            onPickMultiplePhotos = viewModel::setDraftPhotosFromUris,
+                            onOpenCamera = {
+                                val maxPhotos = currentDraft.templateType.maxPhotos
+                                if (maxPhotos > 1) {
+                                    val startSlot = if (currentDraft.photoPaths.size < maxPhotos) {
+                                        currentDraft.photoPaths.size
+                                    } else {
+                                        0
+                                    }
+                                    if (startSlot > 0) {
+                                        viewModel.showToast(
+                                            "Photo Booth | Starting camera from shot ${startSlot + 1} of $maxPhotos."
+                                        )
+                                    }
+                                    launchDeviceCamera(
+                                        editorSlot = startSlot,
+                                        maxSequencePhotos = maxPhotos,
+                                        resetSequenceCount = true
+                                    )
+                                } else {
+                                    launchDeviceCamera(
+                                        editorSlot = 0,
+                                        maxSequencePhotos = 1,
+                                        resetSequenceCount = true
+                                    )
+                                }
+                            },
+                            onVoiceNoteAttached = { path, durationMs ->
+                                viewModel.attachVoiceNote(path, durationMs, persistImmediately = false)
+                            },
+                            onVoiceNoteRemoved = {
+                                viewModel.removeVoiceNote(persistImmediately = false)
+                            },
+                            onShowMessage = viewModel::showToast,
                             onSaveTicket = {
                                 requestSaveDraft {
                                     navController.navigate(TicketRoutes.PREVIEW)
@@ -573,6 +682,12 @@ fun TicketMemoriesApp(
                                 }
                             },
                             onToggleFavorite = { viewModel.toggleFavorite(currentDraft) },
+                            onVoiceNoteAttached = { path, durationMs ->
+                                viewModel.attachVoiceNote(path, durationMs, persistImmediately = currentDraft.id != 0L)
+                            },
+                            onVoiceNoteRemoved = {
+                                viewModel.removeVoiceNote(persistImmediately = currentDraft.id != 0L)
+                            },
                             onShowMessage = viewModel::showToast,
                             onBack = { navController.popBackStack() }
                         )
@@ -580,45 +695,28 @@ fun TicketMemoriesApp(
                 }
             }
 
-            // Animated Vintage Success / Feedback Toast
+            // Minimal modern floating notification banner
             AnimatedVisibility(
                 visible = toastMessage != null,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+                enter = slideInVertically(initialOffsetY = { -it }) +
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.96f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
+                exit = slideOutVertically(targetOffsetY = { -it }) +
+                    fadeOut(tween(180, easing = FastOutSlowInEasing)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 AnimatedContent(
                     targetState = toastMessage.orEmpty(),
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "toast_text"
-                ) { text ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
-                        shadowElevation = 4.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CheckCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    label = "notification_banner"
+                ) { raw ->
+                    ModernNotificationBanner(
+                        rawMessage = raw,
+                        onDismiss = viewModel::clearToast
+                    )
                 }
             }
             // Floating iOS-style Liquid Glass dynamic bottom bar
@@ -633,6 +731,132 @@ fun TicketMemoriesApp(
                     currentRoute = currentRoute,
                     onSelectRoute = ::switchTab
                 )
+            }
+
+            // Bottom sheet with 2 options when tapping the center + icon
+            if (showCreateChoiceSheet) {
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { showCreateChoiceSheet = false },
+                    sheetState = sheetState,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .padding(bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Add a Memory",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "Choose how you would like to add your photo.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .testTag("create_sheet_upload_button")
+                                .clickable {
+                                    showCreateChoiceSheet = false
+                                    galleryPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PhotoLibrary,
+                                            contentDescription = "Upload picture",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Upload Picture",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Text(
+                                        text = "Pick from your gallery",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .testTag("create_sheet_camera_button")
+                                .clickable {
+                                    showCreateChoiceSheet = false
+                                    launchDeviceCamera(editorSlot = null)
+                                },
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f),
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CameraAlt,
+                                            contentDescription = "Click picture",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Click Picture",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Text(
+                                        text = "Capture a new photo with your camera",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Small centered popup before saving the 1st ticket while not logged in
@@ -716,3 +940,99 @@ private fun createTempCameraUri(context: Context): Pair<Uri?, String?> {
         uri to file.absolutePath
     }.getOrDefault(null to null)
 }
+
+@Composable
+private fun ModernNotificationBanner(
+    rawMessage: String,
+    onDismiss: () -> Unit
+) {
+    val parts = rawMessage.split(" | ", limit = 2)
+    val hasExplicitTitle = parts.size == 2
+    val lower = rawMessage.lowercase()
+
+    val isError = listOf("fail", "error", "could not", "unsupported", "unable", "missing", "cancelled", "too short", "needed").any { it in lower }
+    val isVoice = "voice" in lower || "microphone" in lower || "recording" in lower
+    val isDownload = "download" in lower || "saved png" in lower || "saved jpeg" in lower || "saved pdf" in lower
+    val isShare = "share" in lower
+    val isDelete = "removed" in lower || "deleted" in lower || "cleared" in lower
+    val isInfo = "no changes" in lower || "no camera" in lower || "up to date" in lower
+
+    val title = if (hasExplicitTitle) {
+        parts[0].trim()
+    } else {
+        when {
+            isError -> "Action Needed"
+            isVoice -> "Voice Memory"
+            isDownload -> "Ticket Downloaded"
+            isShare -> "Ready to Share"
+            isDelete -> "Memories Updated"
+            isInfo -> "Already Up to Date"
+            else -> "Done"
+        }
+    }
+    val detail = if (hasExplicitTitle) parts[1].trim() else rawMessage.trim()
+
+    val icon = when {
+        isError -> Icons.Outlined.ErrorOutline
+        isVoice -> Icons.Outlined.Mic
+        isDownload -> Icons.Outlined.Download
+        isShare -> Icons.Outlined.Share
+        isDelete -> Icons.Outlined.DeleteOutline
+        isInfo -> Icons.Outlined.Info
+        else -> Icons.Outlined.CheckCircle
+    }
+    val accent = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.24f)),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onDismiss)
+            .testTag("modern_notification_banner")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = accent.copy(alpha = 0.12f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (detail.isNotBlank()) {
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+

@@ -31,6 +31,8 @@ data class TicketEntity(
     val showBarcode: Boolean,
     val showQrCode: Boolean,
     val isFavorite: Boolean,
+    val voiceNotePath: String? = null,
+    val voiceNoteDurationMs: Long = 0L,
     val createdAt: Long,
     val updatedAt: Long
 ) {
@@ -56,6 +58,8 @@ data class TicketEntity(
         showBarcode = showBarcode,
         showQrCode = showQrCode,
         isFavorite = isFavorite,
+        voiceNotePath = voiceNotePath,
+        voiceNoteDurationMs = voiceNoteDurationMs,
         createdAt = createdAt,
         updatedAt = updatedAt
     )
@@ -85,6 +89,8 @@ data class TicketEntity(
             showBarcode = draft.showBarcode,
             showQrCode = draft.showQrCode,
             isFavorite = draft.isFavorite,
+            voiceNotePath = draft.voiceNotePath,
+            voiceNoteDurationMs = draft.voiceNoteDurationMs,
             createdAt = draft.createdAt,
             updatedAt = draft.updatedAt
         )

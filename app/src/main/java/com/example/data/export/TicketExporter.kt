@@ -1,5 +1,6 @@
 package com.example.data.export
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -13,7 +14,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.example.data.audio.formatVoiceDuration
 import com.example.model.ExportFormat
+import com.example.model.TicketDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -60,28 +63,68 @@ object TicketExporter {
 
             ExportResult(
                 success = true,
-                displayMessage = "Saved ${format.label} to ${if (format == ExportFormat.PDF) "Documents" else "Gallery"}",
+                displayMessage = if (format == ExportFormat.PDF) {
+                    "Ticket Downloaded | Saved ${format.label} copy to Documents/Ticket Memories ($fileName)."
+                } else {
+                    "Ticket Downloaded | Saved ${format.label} print to Gallery/Ticket Memories."
+                },
                 shareUri = shareUri,
                 mimeType = format.mimeType
             )
         }.getOrElse { err ->
             ExportResult(
                 success = false,
-                displayMessage = "Export failed: ${err.localizedMessage ?: "unknown error"}"
+                displayMessage = "Download Failed | ${err.localizedMessage ?: "Please check storage permissions and try again."}"
             )
         }
     }
 
-    fun launchShareSheet(context: Context, uri: Uri, mimeType: String, title: String) {
+    fun buildShareText(draft: TicketDraft): String = buildString {
+        appendLine("🎟 ${draft.title.ifBlank { draft.templateType.displayName }}")
+        if (draft.names.isNotBlank()) {
+            appendLine(draft.names)
+        }
+        val dateTime = listOf(draft.dateText, draft.timeText)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        if (dateTime.isNotBlank()) {
+            appendLine("Date & Time: $dateTime")
+        }
+        if (draft.location.isNotBlank()) {
+            appendLine("Location: ${draft.location}")
+        }
+        if (draft.extraDetail.isNotBlank()) {
+            appendLine(draft.extraDetail)
+        }
+        if (draft.message.isNotBlank()) {
+            appendLine()
+            appendLine("\"${draft.message.trim()}\"")
+        }
+        if (draft.hasVoiceNote) {
+            appendLine()
+            appendLine("Voice Memory Attached (${formatVoiceDuration(draft.voiceNoteDurationMs)})")
+        }
+        appendLine()
+        append("Ticket Code: ${draft.serialNumber}")
+    }
+
+    fun launchShareSheet(
+        context: Context,
+        uri: Uri,
+        mimeType: String,
+        title: String,
+        detailedText: String
+    ) {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "Ticket Memory — $title")
-            putExtra(Intent.EXTRA_TEXT, "A little moment turned into a ticket worth keeping.")
+            putExtra(Intent.EXTRA_TEXT, detailedText)
+            clipData = ClipData.newRawUri(title.ifBlank { "Ticket Memory" }, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(shareIntent, "Share memory ticket").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val chooser = Intent.createChooser(shareIntent, "Share ticket memory").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(chooser)
     }
