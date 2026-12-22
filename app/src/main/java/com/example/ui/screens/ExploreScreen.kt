@@ -257,13 +257,7 @@ fun ExploreScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         row.forEach { template ->
-                            val previewDraft = allPreviewDrafts[template]
-                                ?: remember(template, previewPhotoPath) {
-                                    TicketDraft.fromTemplate(
-                                        template = template,
-                                        serialOverride = TicketDraft.stablePreviewSerial(template)
-                                    )
-                                }
+                            val previewDraft = allPreviewDrafts.getValue(template)
                             Column(
                                 modifier = Modifier
                                     .weight(1f)

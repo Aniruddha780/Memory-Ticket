@@ -80,6 +80,7 @@ import com.example.ui.components.VintagePrimaryButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -603,8 +604,10 @@ fun TicketEditorScreen(
                 TextButton(
                     onClick = {
                         state.selectedDateMillis?.let { millis ->
-                            val formatted = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date(millis))
-                            onUpdateDraft { it.copy(dateText = formatted) }
+                            val formatter = SimpleDateFormat("MMM dd, yyyy", Locale.US).apply {
+                                timeZone = TimeZone.getTimeZone("UTC")
+                            }
+                            onUpdateDraft { it.copy(dateText = formatter.format(Date(millis))) }
                         }
                         showDatePicker = false
                     }

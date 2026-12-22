@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.DmSansFamily
@@ -240,7 +241,12 @@ fun LiquidGlassBottomBar(
                 val lensShape = RoundedCornerShape(28.dp)
                 Box(
                     modifier = Modifier
-                        .offset(x = lensOffsetX + 2.dp, y = 6.dp)
+                        .offset {
+                            IntOffset(
+                                x = (lensOffsetX + 2.dp).roundToPx(),
+                                y = 6.dp.roundToPx()
+                            )
+                        }
                         .width(slotWidth - 4.dp)
                         .height(56.dp)
                         .graphicsLayer { alpha = lensAlpha }

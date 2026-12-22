@@ -290,6 +290,7 @@ fun TicketMemoriesApp(
     val showBottomBar = currentRoute in PrimaryTabs.map { it.route }
 
     var pendingOpenProfile by rememberSaveable { mutableStateOf(false) }
+    var sawAuthInProgressForProfile by remember { mutableStateOf(false) }
 
     fun navigateToProfileNow() {
         navController.navigate(TicketRoutes.PROFILE) {
@@ -299,10 +300,21 @@ fun TicketMemoriesApp(
         }
     }
 
-    LaunchedEffect(currentUserId) {
-        if (currentUserId != null && pendingOpenProfile) {
-            pendingOpenProfile = false
-            navigateToProfileNow()
+    LaunchedEffect(currentUserId, isAuthInProgress) {
+        if (pendingOpenProfile) {
+            if (currentUserId != null) {
+                pendingOpenProfile = false
+                sawAuthInProgressForProfile = false
+                navigateToProfileNow()
+            } else if (isAuthInProgress) {
+                sawAuthInProgressForProfile = true
+            } else if (sawAuthInProgressForProfile) {
+                // Google popup was dismissed or failed; don't jump to Profile on a later unrelated sign-in.
+                pendingOpenProfile = false
+                sawAuthInProgressForProfile = false
+            }
+        } else {
+            sawAuthInProgressForProfile = false
         }
     }
 
@@ -313,13 +325,15 @@ fun TicketMemoriesApp(
         }
         if (route == TicketRoutes.PROFILE && currentUserId == null) {
             pendingOpenProfile = true
+            sawAuthInProgressForProfile = isAuthInProgress
             onProfileOpened {
-                // LaunchedEffect(currentUserId) navigates immediately once auth state commits
+                // LaunchedEffect(currentUserId, isAuthInProgress) navigates immediately once auth state commits
             }
             return
         }
         if (route != TicketRoutes.PROFILE) {
             pendingOpenProfile = false
+            sawAuthInProgressForProfile = false
         }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -656,6 +670,8 @@ fun TicketMemoriesApp(
                             onClick = {
                                 hasDismissedFirstSaveWarning = true
                                 pendingSaveOnSuccess = null
+                                pendingOpenProfile = false
+                                sawAuthInProgressForProfile = false
                                 showLocalStorageWarning = false
                                 onSignInWithGoogle()
                             },

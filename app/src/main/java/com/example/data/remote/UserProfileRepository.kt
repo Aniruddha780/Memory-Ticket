@@ -28,7 +28,7 @@ import kotlinx.coroutines.tasks.await
 data class UserProfile(
     val userId: String = "",
     val displayName: String = "Memory Keeper",
-    val themeMode: String = AppThemeMode.CREAM.name,
+    val themeMode: String = AppThemeMode.PAPER_WARM.name,
     val defaultExportFormat: String = ExportFormat.PNG.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -53,13 +54,12 @@ class TicketMemoriesViewModel(
 
     private val _editingOriginalDraft = MutableStateFlow<TicketDraft?>(null)
     val isEditingSavedTicket: StateFlow<Boolean> = _currentDraft
-        .let { flow ->
-            MutableStateFlow(false).also { out ->
-                viewModelScope.launch {
-                    flow.collect { out.value = it.id != 0L }
-                }
-            }
-        }
+        .map { it.id != 0L }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
 
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
@@ -111,8 +111,9 @@ class TicketMemoriesViewModel(
     }
 
     fun startNewFromTemplate(template: TicketTemplateType, usePendingPhoto: Boolean = true) {
-        val photos = if (usePendingPhoto && _pendingPhotoPath.value != null) {
-            listOf(_pendingPhotoPath.value!!)
+        val pendingPhoto = _pendingPhotoPath.value
+        val photos = if (usePendingPhoto && pendingPhoto != null) {
+            listOf(pendingPhoto)
         } else {
             emptyList()
         }
@@ -245,6 +246,10 @@ class TicketMemoriesViewModel(
     fun deleteTicket(id: Long) {
         viewModelScope.launch {
             repository.deleteTicket(id)
+            if (_currentDraft.value.id == id) {
+                _editingOriginalDraft.value = null
+                _currentDraft.value = _currentDraft.value.copy(id = 0L, isFavorite = false)
+            }
             _toastMessage.value = "Ticket removed from your box."
         }
     }
@@ -253,6 +258,10 @@ class TicketMemoriesViewModel(
         viewModelScope.launch {
             repository.clearAll()
             _pendingPhotoPath.value = null
+            _editingOriginalDraft.value = null
+            if (_currentDraft.value.id != 0L) {
+                _currentDraft.value = _currentDraft.value.copy(id = 0L, isFavorite = false)
+            }
             _toastMessage.value = "All saved memories cleared."
         }
     }
