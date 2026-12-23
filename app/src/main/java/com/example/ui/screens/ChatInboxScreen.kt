@@ -669,8 +669,25 @@ private fun ConversationRowCard(
     conversation: LocalConversationEntity,
     onClick: () -> Unit
 ) {
-    val isTyping = conversation.typingUserName.isNotBlank() &&
-        (System.currentTimeMillis() - conversation.typingUpdatedMs < 7_000L)
+    var typingExpired by remember(conversation.typingUserName, conversation.typingUpdatedMs) {
+        mutableStateOf(
+            conversation.typingUserName.isBlank() ||
+                (System.currentTimeMillis() - conversation.typingUpdatedMs >= 7_000L)
+        )
+    }
+    LaunchedEffect(conversation.typingUserName, conversation.typingUpdatedMs) {
+        if (conversation.typingUserName.isNotBlank()) {
+            val remaining = 7_000L - (System.currentTimeMillis() - conversation.typingUpdatedMs)
+            if (remaining > 0L) {
+                typingExpired = false
+                kotlinx.coroutines.delay(remaining)
+            }
+            typingExpired = true
+        } else {
+            typingExpired = true
+        }
+    }
+    val isTyping = conversation.typingUserName.isNotBlank() && !typingExpired
 
     Surface(
         shape = RoundedCornerShape(18.dp),

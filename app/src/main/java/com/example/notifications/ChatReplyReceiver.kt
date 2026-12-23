@@ -45,6 +45,9 @@ class ChatReplyReceiver : BroadcastReceiver() {
                     } else null
                 }
                 val engine = activeEngine ?: tempEngine ?: return@launch
+                if (tempEngine != null) {
+                    tempEngine.ensureReadyForBackgroundSend()
+                }
 
                 when (action) {
                     ACTION_INLINE_REPLY -> {
@@ -54,6 +57,12 @@ class ChatReplyReceiver : BroadcastReceiver() {
                             ?.trim()
                             .orEmpty()
                         if (replyText.isNotEmpty()) {
+                            val isGroup = convId.startsWith("grp_")
+                            val groupTitle = if (isGroup) {
+                                engine.getConversationById(convId)?.title.orEmpty().ifBlank { "Group Chat" }
+                            } else {
+                                senderName
+                            }
                             engine.sendTextMessage(convId, replyText)
                             engine.markConversationRead(convId)
                             // Update notification to confirm reply was sent inline
@@ -64,8 +73,8 @@ class ChatReplyReceiver : BroadcastReceiver() {
                                 senderName = senderName,
                                 senderPhotoUrl = senderPhotoUrl,
                                 messageText = "You replied: $replyText",
-                                isGroup = convId.startsWith("grp_"),
-                                groupTitle = senderName
+                                isGroup = isGroup,
+                                groupTitle = groupTitle
                             )
                         }
                     }

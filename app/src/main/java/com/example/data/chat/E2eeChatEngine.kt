@@ -135,6 +135,10 @@ class E2eeChatEngine(
         sendReadReceiptsForConversation(convId)
     }
 
+    suspend fun ensureReadyForBackgroundSend() = withContext(Dispatchers.IO) {
+        crypto.ensureInitialized(ownerName, ownerPhotoUrl)
+    }
+
     fun start() {
         E2eeEngineHolder.current = this
         registerNetworkMonitor()

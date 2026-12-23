@@ -71,7 +71,22 @@ android {
   }
   packaging {
     jniLibs {
-      excludes += listOf("**/libsignal_jni_testing.so")
+      useLegacyPackaging = true
+      excludes += listOf(
+        "**/libsignal_jni_testing*.so",
+        "lib/armeabi-v7a/**",
+        "lib/x86/**"
+      )
+    }
+    resources {
+      excludes += listOf(
+        "*.dylib",
+        "**/*.dylib",
+        "*.dll",
+        "**/*.dll",
+        "META-INF/INDEX.LIST",
+        "META-INF/DEPENDENCIES"
+      )
     }
   }
 }

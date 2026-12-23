@@ -204,14 +204,33 @@ fun ChatThreadScreen(
         }
     }
 
-    val isTyping = activeConvo.typingUserName.isNotBlank() &&
-        (System.currentTimeMillis() - activeConvo.typingUpdatedMs < 7_000L)
+    var typingExpired by remember(activeConvo.typingUserName, activeConvo.typingUpdatedMs) {
+        mutableStateOf(
+            activeConvo.typingUserName.isBlank() ||
+                (System.currentTimeMillis() - activeConvo.typingUpdatedMs >= 7_000L)
+        )
+    }
+    LaunchedEffect(activeConvo.typingUserName, activeConvo.typingUpdatedMs) {
+        if (activeConvo.typingUserName.isNotBlank()) {
+            val remaining = 7_000L - (System.currentTimeMillis() - activeConvo.typingUpdatedMs)
+            if (remaining > 0L) {
+                typingExpired = false
+                delay(remaining)
+            }
+            typingExpired = true
+        } else {
+            typingExpired = true
+        }
+    }
+    val isTyping = activeConvo.typingUserName.isNotBlank() && !typingExpired
 
-    LaunchedEffect(messages.size, isTyping) {
+    LaunchedEffect(messages.size, isTyping, showSearchBar, totalCount) {
         if (!showSearchBar && (messages.isNotEmpty() || isTyping)) {
-            val extra = if (isTyping) 1 else 0
-            // header pill (1) + messages + optional typing bubble
-            listState.animateScrollToItem(messages.size + extra)
+            val loadMoreOffset = if (totalCount > messages.size) 1 else 0
+            val headerPillOffset = 1
+            val typingOffset = if (isTyping) 1 else 0
+            val lastIndex = (loadMoreOffset + headerPillOffset + messages.size + typingOffset - 1).coerceAtLeast(0)
+            listState.animateScrollToItem(lastIndex)
         }
     }
 
@@ -928,7 +947,7 @@ private fun MessageBubble(
                 )
                 .combinedClickable(
                     onClick = {
-                        val maybeUrl = Regex("ticketmemories://\\S+").find(message.bodyText)?.value
+                        val maybeUrl = Regex("(?:ticketmemories://|https?://)\\S+").find(message.bodyText)?.value
                         if (maybeUrl != null) onOpenDeepLink(maybeUrl)
                     },
                     onLongClick = onLongClick

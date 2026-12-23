@@ -187,8 +187,15 @@ object AnniversaryReminderManager {
             .setContentIntent(pending)
             .build()
 
-        runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
         }
     }
 
@@ -217,8 +224,15 @@ object AnniversaryReminderManager {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pending)
             .build()
-        runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
         }
     }
 
@@ -378,8 +392,15 @@ object AnniversaryReminderManager {
             .addAction(readAction)
             .build()
 
-        runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
         }
     }
 
@@ -400,9 +421,13 @@ object AnniversaryReminderManager {
                     readTimeout = 3000
                     doInput = true
                 }
-                conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                try {
+                    conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                } finally {
+                    conn.disconnect()
+                }
             }.getOrNull()
-            if (remote != null) {
+            if (remote != null && remote.width > 0 && remote.height > 0) {
                 val output = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
                 val canvas = android.graphics.Canvas(output)
                 val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -420,6 +445,8 @@ object AnniversaryReminderManager {
                 canvas.drawBitmap(remote, matrix, paint)
                 remote.recycle()
                 return output
+            } else {
+                remote?.recycle()
             }
         }
         // Fallback vintage brown monogram circle (#65432F with #FAF8F5 initial)

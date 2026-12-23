@@ -350,7 +350,9 @@ fun TicketMemoriesApp(
         } else {
             val fresh = notifications.filter { it.id !in previous && !it.read }
             fresh.take(3).forEach { item ->
-                val isChatMsg = item.type == "CHAT_MESSAGE"
+                val isChatMsg = item.type == "CHAT_MESSAGE" || item.type == "GROUP_MESSAGE" || item.type == "REPLY"
+                // Avoid duplicate generic notification while E2eeChatEngine posts the rich avatar + inline-reply alert
+                if (isChatMsg && e2eeEngine != null) return@forEach
                 AnniversaryReminderManager.postChatNotification(
                     context = context,
                     notificationId = (item.id.hashCode() and 0x7FFFFFFF) % 50_000 + 9_000,
@@ -950,6 +952,14 @@ fun TicketMemoriesApp(
                                     } else if (host == "gift" && segment.isNotBlank()) {
                                         viewModel.fetchGiftEnvelope(segment) { result ->
                                             if (result != null) receivedGiftState = result
+                                        }
+                                    } else if (uri != null && (uri.scheme == "https" || uri.scheme == "http")) {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                                            )
+                                        }.onFailure {
+                                            viewModel.showToast("Could not open link.")
                                         }
                                     }
                                 },
