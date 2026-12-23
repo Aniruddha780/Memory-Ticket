@@ -515,6 +515,311 @@ data class TicketStampPlacement(
     }
 }
 
+enum class PhotoFilterStyle(val label: String) {
+    ORIGINAL("Original"),
+    CLASSIC_BW("B&W"),
+    WARM_SEPIA("Sepia"),
+    FADED_POLAROID("Polaroid"),
+    MATINEE_FILM("Matinee"),
+    NOIR_GRAIN("Noir");
+
+    fun colorMatrixValues(): FloatArray = when (this) {
+        ORIGINAL -> floatArrayOf(
+            1f, 0f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f, 0f,
+            0f, 0f, 1f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        CLASSIC_BW -> floatArrayOf(
+            0.299f, 0.587f, 0.114f, 0f, 0f,
+            0.299f, 0.587f, 0.114f, 0f, 0f,
+            0.299f, 0.587f, 0.114f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        WARM_SEPIA -> floatArrayOf(
+            0.393f, 0.769f, 0.189f, 0f, 8f,
+            0.349f, 0.686f, 0.168f, 0f, 4f,
+            0.272f, 0.534f, 0.131f, 0f, -6f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        FADED_POLAROID -> floatArrayOf(
+            0.94f, 0.06f, 0.02f, 0f, 18f,
+            0.03f, 0.91f, 0.06f, 0f, 14f,
+            0.02f, 0.08f, 0.80f, 0f, 12f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        MATINEE_FILM -> floatArrayOf(
+            1.08f, 0.06f, -0.04f, 0f, 6f,
+            0.02f, 1.01f, 0.01f, 0f, 2f,
+            -0.05f, 0.04f, 0.88f, 0f, -8f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        NOIR_GRAIN -> floatArrayOf(
+            0.38f, 0.74f, 0.15f, 0f, -26f,
+            0.38f, 0.74f, 0.15f, 0f, -26f,
+            0.38f, 0.74f, 0.15f, 0f, -26f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    }
+
+    companion object {
+        fun fromName(raw: String?): PhotoFilterStyle =
+            entries.firstOrNull { it.name == raw } ?: ORIGINAL
+    }
+}
+
+enum class PaperTextureStyle(val label: String) {
+    SMOOTH("Smooth"),
+    FIBROUS_KRAFT("Kraft"),
+    WOVEN_LINEN("Linen"),
+    AGED_PARCHMENT("Parchment"),
+    SUBTLE_GRID("Grid");
+
+    companion object {
+        fun fromName(raw: String?): PaperTextureStyle =
+            entries.firstOrNull { it.name == raw } ?: SMOOTH
+    }
+}
+
+enum class TicketEdgeStyle(val label: String) {
+    NOTCHED("Notched"),
+    PERFORATED("Perforated"),
+    DECKLE("Deckle"),
+    SCALLOPED("Scalloped"),
+    PUNCH_STUB("Punch Stub");
+
+    companion object {
+        fun fromName(raw: String?): TicketEdgeStyle =
+            entries.firstOrNull { it.name == raw } ?: NOTCHED
+    }
+}
+
+enum class WashiTapeStyle(val label: String, val baseColor: Color, val stripeColor: Color) {
+    KRAFT_STRIPE("Kraft Stripe", Color(0xFFD7BC98), Color(0xFF8C6B4B)),
+    SAGE_BOTANICAL("Sage Leaf", Color(0xFFC2CEB9), Color(0xFF60745A)),
+    AIRMAIL_CHEVRON("Air Mail", Color(0xFFEBE4D7), Color(0xFFA84236)),
+    ROSE_GINGHAM("Rose Check", Color(0xFFE6C5BF), Color(0xFFB36D63)),
+    ESPRESSO_DOT("Espresso Dot", Color(0xFFC8B6A4), Color(0xFF4B372B));
+
+    companion object {
+        fun fromName(raw: String?): WashiTapeStyle =
+            entries.firstOrNull { it.name == raw } ?: KRAFT_STRIPE
+    }
+}
+
+enum class TicketStickerType(val label: String, val glyph: String) {
+    NONE("None", ""),
+    PIN("Pin", "●"),
+    PRESSED_LEAF("Leaf", "❦"),
+    GOLD_STAR("Star", "★"),
+    HEART_CLIP("Heart", "♥"),
+    SPARKLE("Spark", "✦");
+
+    companion object {
+        fun fromName(raw: String?): TicketStickerType =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class WashiPlacement(val label: String) {
+    TOP_CENTER("Top Center"),
+    TOP_CORNERS("Top Corners"),
+    DIAGONAL("Diagonal");
+
+    companion object {
+        fun fromName(raw: String?): WashiPlacement =
+            entries.firstOrNull { it.name == raw } ?: TOP_CENTER
+    }
+}
+
+data class TicketWashiConfig(
+    val tapeStyle: WashiTapeStyle? = null,
+    val placement: WashiPlacement = WashiPlacement.TOP_CENTER,
+    val stickerType: TicketStickerType = TicketStickerType.NONE
+) {
+    val hasAny: Boolean get() = tapeStyle != null || stickerType != TicketStickerType.NONE
+
+    fun serialize(): String {
+        if (!hasAny) return ""
+        return listOf(
+            tapeStyle?.name ?: "NONE",
+            placement.name,
+            stickerType.name
+        ).joinToString(":")
+    }
+
+    companion object {
+        fun deserialize(raw: String?): TicketWashiConfig {
+            if (raw.isNullOrBlank()) return TicketWashiConfig()
+            val parts = raw.split(":")
+            val tapeName = parts.getOrNull(0)
+            val tape = if (tapeName.isNullOrBlank() || tapeName == "NONE") null else WashiTapeStyle.fromName(tapeName)
+            val placement = WashiPlacement.fromName(parts.getOrNull(1))
+            val sticker = TicketStickerType.fromName(parts.getOrNull(2))
+            return TicketWashiConfig(tapeStyle = tape, placement = placement, stickerType = sticker)
+        }
+    }
+}
+
+enum class AlbumAccentInk(val label: String, val color: Color) {
+    ESPRESSO("Espresso", Color(0xFF5A4030)),
+    TERRACOTTA("Post Red", Color(0xFFA84236)),
+    INDIGO("Air Blue", Color(0xFF334B72)),
+    FOREST("Pine", Color(0xFF3B5A45)),
+    BURGUNDY("Wax Wine", Color(0xFF722E37)),
+    OCHRE("Brass", Color(0xFF9C7838));
+
+    companion object {
+        fun fromName(raw: String?): AlbumAccentInk =
+            entries.firstOrNull { it.name == raw } ?: ESPRESSO
+    }
+}
+
+enum class TicketMoodTag(val label: String, val color: Color, val glyph: String) {
+    NONE("None", Color(0xFF9C8B7A), ""),
+    JOYFUL("Joyful", Color(0xFFC98B2B), "☀"),
+    NOSTALGIC("Nostalgic", Color(0xFF8C6247), "◷"),
+    ROMANTIC("Romantic", Color(0xFFA84C54), "♥"),
+    ADVENTUROUS("Adventure", Color(0xFF3E6650), "▲"),
+    COZY("Cozy", Color(0xFF9A7052), "☕"),
+    WILD("Wild", Color(0xFF5D3A6E), "✦"),
+    PEACEFUL("Peaceful", Color(0xFF426280), "≈");
+
+    companion object {
+        fun fromName(raw: String?): TicketMoodTag =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class WaxSealColor(val label: String, val primary: Color, val rim: Color, val highlight: Color) {
+    NONE("None", Color.Transparent, Color.Transparent, Color.Transparent),
+    CRIMSON("Crimson", Color(0xFF8E2E2B), Color(0xFF5F1B18), Color(0xFFC75E58)),
+    AGED_GOLD("Aged Gold", Color(0xFFB58B3B), Color(0xFF7B5B1E), Color(0xFFE3C279)),
+    FOREST_WAX("Forest", Color(0xFF3B5A45), Color(0xFF233A2A), Color(0xFF6B8E74)),
+    MIDNIGHT_NAVY("Midnight", Color(0xFF2A3E57), Color(0xFF172536), Color(0xFF567396)),
+    ROSE_WAX("Rose", Color(0xFF9E5E63), Color(0xFF6F3A3F), Color(0xFFCF9196));
+
+    companion object {
+        fun fromName(raw: String?): WaxSealColor =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class WaxSealEmblem(val label: String, val glyph: String) {
+    HEART("Heart", "♥"),
+    STAR("Star", "★"),
+    PLANE("Plane", "✈"),
+    ANCHOR("Anchor", "⚓"),
+    MUSIC("Music", "♪"),
+    INITIAL("Monogram", "A");
+
+    companion object {
+        fun fromName(raw: String?): WaxSealEmblem =
+            entries.firstOrNull { it.name == raw } ?: HEART
+    }
+}
+
+enum class FoilBorderStyle(
+    val label: String,
+    val startColor: Color,
+    val midColor: Color,
+    val endColor: Color
+) {
+    NONE("None", Color.Transparent, Color.Transparent, Color.Transparent),
+    ANTIQUE_GOLD("Gold", Color(0xFF9E7B34), Color(0xFFF0D58A), Color(0xFF8F6C28)),
+    BRUSHED_SILVER("Silver", Color(0xFF8A8E94), Color(0xFFE6E9EE), Color(0xFF767B82)),
+    ROSE_COPPER("Rose Foil", Color(0xFF9C5E4E), Color(0xFFEDC2B3), Color(0xFF8B4F40)),
+    CHAMPAGNE("Champagne", Color(0xFFA89474), Color(0xFFF4E6C8), Color(0xFF947F5E));
+
+    companion object {
+        fun fromName(raw: String?): FoilBorderStyle =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class DoodleInkColor(val label: String, val colorHex: String, val color: Color) {
+    ESPRESSO("Espresso", "3E2D22", Color(0xFF3E2D22)),
+    SEPIA("Sepia", "7A4F2C", Color(0xFF7A4F2C)),
+    CRIMSON("Crimson", "9A332D", Color(0xFF9A332D)),
+    INDIGO("Indigo", "2A446E", Color(0xFF2A446E));
+
+    companion object {
+        fun fromHex(hex: String): DoodleInkColor =
+            entries.firstOrNull { it.colorHex.equals(hex, ignoreCase = true) } ?: ESPRESSO
+    }
+}
+
+data class DoodleStroke(
+    val colorHex: String,
+    val widthDp: Float,
+    val points: List<Pair<Float, Float>> // normalized 0f..1f
+) {
+    val color: Color
+        get() {
+            val clean = colorHex.trim().removePrefix("#")
+            if (clean.length == 6 && clean.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+                return runCatching {
+                    Color(android.graphics.Color.parseColor("#$clean"))
+                }.getOrElse { DoodleInkColor.fromHex(clean).color }
+            }
+            return DoodleInkColor.fromHex(clean).color
+        }
+}
+
+object DoodleSerializer {
+    private const val STROKE_SEP = "|"
+    private const val HEADER_SEP = ":"
+    private const val POINT_SEP = ";"
+    private const val COORD_SEP = ","
+
+    fun serialize(strokes: List<DoodleStroke>): String {
+        if (strokes.isEmpty()) return ""
+        return strokes.filter { it.points.size >= 2 }.joinToString(STROKE_SEP) { stroke ->
+            val pts = stroke.points.joinToString(POINT_SEP) { (x, y) ->
+                val sx = "%.3f".format(Locale.US, x.coerceIn(0f, 1f))
+                val sy = "%.3f".format(Locale.US, y.coerceIn(0f, 1f))
+                "$sx$COORD_SEP$sy"
+            }
+            "${stroke.colorHex}$HEADER_SEP${"%.1f".format(Locale.US, stroke.widthDp.coerceIn(1f, 12f))}$HEADER_SEP$pts"
+        }
+    }
+
+    fun deserialize(raw: String?): List<DoodleStroke> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(STROKE_SEP).mapNotNull { chunk ->
+            val parts = chunk.split(HEADER_SEP)
+            if (parts.size != 3) return@mapNotNull null
+            val hex = parts[0].ifBlank { DoodleInkColor.ESPRESSO.colorHex }
+            val width = parts[1].toFloatOrNull()?.coerceIn(1f, 12f) ?: 2.5f
+            val pts = parts[2].split(POINT_SEP).mapNotNull { p ->
+                val xy = p.split(COORD_SEP)
+                if (xy.size != 2) return@mapNotNull null
+                val x = xy[0].toFloatOrNull() ?: return@mapNotNull null
+                val y = xy[1].toFloatOrNull() ?: return@mapNotNull null
+                x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+            }
+            if (pts.size < 2) null else DoodleStroke(hex, width, pts)
+        }
+    }
+}
+
+data class ScrapbookAlbum(
+    val id: Long = 0L,
+    val remoteId: String? = null,
+    val name: String,
+    val subtitle: String = "",
+    val accentInk: AlbumAccentInk = AlbumAccentInk.ESPRESSO,
+    val iconKey: String = "folder",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val sharedAlbumId: String? = null,
+    val inviteCode: String? = null,
+    val isSharedOwner: Boolean = true,
+    val memberCount: Int = 1
+) {
+    val isShared: Boolean get() = !sharedAlbumId.isNullOrBlank()
+}
+
 data class TicketDraft(
     val id: Long = 0L,
     val templateType: TicketTemplateType = TicketTemplateType.CINEMA,
@@ -544,12 +849,71 @@ data class TicketDraft(
     val remoteId: String? = null,
     val lastSyncedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAtEpochMs: Long? = null,
+    val albumId: Long? = null,
+    val isUpcomingEvent: Boolean = false,
+    val eventDateEpochMs: Long? = null,
+    val photoFilter: PhotoFilterStyle = PhotoFilterStyle.ORIGINAL,
+    val paperTexture: PaperTextureStyle = PaperTextureStyle.SMOOTH,
+    val edgeStyle: TicketEdgeStyle = TicketEdgeStyle.NOTCHED,
+    val washiConfig: TicketWashiConfig = TicketWashiConfig(),
+    val moodTag: TicketMoodTag = TicketMoodTag.NONE,
+    val waxSeal: WaxSealColor = WaxSealColor.NONE,
+    val waxEmblem: WaxSealEmblem = WaxSealEmblem.HEART,
+    val foilBorder: FoilBorderStyle = FoilBorderStyle.NONE,
+    val doodlesSerialized: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val isArchived: Boolean = false
 ) {
     val primaryPhotoPath: String? get() = photoPaths.firstOrNull()
     val hasVoiceNote: Boolean get() = !voiceNotePath.isNullOrBlank()
     val frontStamps: List<TicketStampPlacement> get() = stamps.filter { it.side == TicketStampSide.FRONT }
     val backStamps: List<TicketStampPlacement> get() = stamps.filter { it.side == TicketStampSide.BACK }
+    val isInRecycleBin: Boolean get() = deletedAtEpochMs != null
+    val hasDoodles: Boolean get() = doodlesSerialized.isNotBlank()
+    val hasCoordinates: Boolean get() = latitude != null && longitude != null
+    val effectivePhotoFilter: PhotoFilterStyle
+        get() = if (photoFilter == PhotoFilterStyle.ORIGINAL && monochrome) PhotoFilterStyle.CLASSIC_BW else photoFilter
+
+    fun daysUntilEvent(nowMs: Long = System.currentTimeMillis()): Int? {
+        if (!isUpcomingEvent) return null
+        val target = eventDateEpochMs ?: return null
+        val calNow = java.util.Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val calTarget = java.util.Calendar.getInstance().apply {
+            timeInMillis = target
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val diff = calTarget.timeInMillis - calNow.timeInMillis
+        return (diff / DAY_MS).toInt()
+    }
+
+    fun countdownBadgeText(nowMs: Long = System.currentTimeMillis()): String? {
+        val days = daysUntilEvent(nowMs) ?: return null
+        return when {
+            days > 1 -> "IN $days DAYS"
+            days == 1 -> "TOMORROW"
+            days == 0 -> "TODAY!"
+            else -> "MEMORIES READY"
+        }
+    }
+
+    fun daysUntilPermanentDelete(nowMs: Long = System.currentTimeMillis()): Int {
+        val deletedAt = deletedAtEpochMs ?: return RECYCLE_BIN_RETENTION_DAYS
+        val expiresAt = deletedAt + RECYCLE_BIN_RETENTION_MS
+        val remainingMs = (expiresAt - nowMs).coerceAtLeast(0L)
+        return ((remainingMs + DAY_MS - 1L) / DAY_MS).toInt().coerceIn(0, RECYCLE_BIN_RETENTION_DAYS)
+    }
 
     /** Unique 6-digit ticket code encoded in the barcode (falls back to alphanumeric serial). */
     val uniqueCode: String
@@ -561,6 +925,9 @@ data class TicketDraft(
         }
 
     companion object {
+        const val RECYCLE_BIN_RETENTION_DAYS = 30
+        private const val DAY_MS = 24L * 60L * 60L * 1000L
+        const val RECYCLE_BIN_RETENTION_MS = RECYCLE_BIN_RETENTION_DAYS * DAY_MS
         private val SIX_DIGIT_PATTERN = Regex("""\d{6}""")
 
         fun fromTemplate(

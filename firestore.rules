@@ -57,11 +57,23 @@ service cloud.firestore {
              data.stampsSerialized is string && data.stampsSerialized.size() <= 1200 &&
              data.hasVoiceNote is bool &&
              data.voiceNoteDurationMs is int && data.voiceNoteDurationMs >= 0 && data.voiceNoteDurationMs <= 3600000 &&
+             (!('isUpcomingEvent' in data) || data.isUpcomingEvent is bool) &&
+             (!('eventDateEpochMs' in data) || (data.eventDateEpochMs is int && data.eventDateEpochMs >= 0)) &&
+             (!('photoFilter' in data) || data.photoFilter in ['ORIGINAL', 'CLASSIC_BW', 'WARM_SEPIA', 'FADED_POLAROID', 'MATINEE_FILM', 'NOIR_GRAIN']) &&
+             (!('paperTexture' in data) || data.paperTexture in ['SMOOTH', 'FIBROUS_KRAFT', 'WOVEN_LINEN', 'AGED_PARCHMENT', 'SUBTLE_GRID']) &&
+             (!('edgeStyle' in data) || data.edgeStyle in ['NOTCHED', 'PERFORATED', 'DECKLE', 'SCALLOPED', 'PUNCH_STUB']) &&
+             (!('washiSerialized' in data) || (data.washiSerialized is string && data.washiSerialized.size() <= 200)) &&
+             (!('albumRemoteId' in data) || (data.albumRemoteId is string && data.albumRemoteId.size() <= 128)) &&
+             (!('moodTag' in data) || data.moodTag in ['NONE', 'JOYFUL', 'NOSTALGIC', 'ROMANTIC', 'ADVENTUROUS', 'COZY', 'WILD', 'PEACEFUL']) &&
+             (!('waxSeal' in data) || data.waxSeal in ['NONE', 'CRIMSON', 'AGED_GOLD', 'FOREST_WAX', 'MIDNIGHT_NAVY', 'ROSE_WAX']) &&
+             (!('waxEmblem' in data) || data.waxEmblem in ['HEART', 'STAR', 'PLANE', 'ANCHOR', 'MUSIC', 'INITIAL']) &&
+             (!('foilBorder' in data) || data.foilBorder in ['NONE', 'ANTIQUE_GOLD', 'BRUSHED_SILVER', 'ROSE_COPPER', 'CHAMPAGNE']) &&
+             (!('doodlesSerialized' in data) || (data.doodlesSerialized is string && data.doodlesSerialized.size() <= 16000)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    function ticketKeys() {
+    function ticketRequiredKeys() {
       return [
         'userId', 'templateType', 'title', 'names', 'location', 'extraDetail',
         'dateText', 'timeText', 'message', 'backSideNote', 'serialNumber',
@@ -69,6 +81,33 @@ service cloud.firestore {
         'showQrCode', 'isFavorite', 'stampsSerialized', 'hasVoiceNote',
         'voiceNoteDurationMs', 'createdAt', 'updatedAt'
       ];
+    }
+
+    function ticketAllowedKeys() {
+      return [
+        'userId', 'templateType', 'title', 'names', 'location', 'extraDetail',
+        'dateText', 'timeText', 'message', 'backSideNote', 'serialNumber',
+        'fontStyle', 'textAlign', 'colorTheme', 'monochrome', 'showBarcode',
+        'showQrCode', 'isFavorite', 'stampsSerialized', 'hasVoiceNote',
+        'voiceNoteDurationMs', 'createdAt', 'updatedAt',
+        'isUpcomingEvent', 'eventDateEpochMs', 'photoFilter',
+        'paperTexture', 'edgeStyle', 'washiSerialized', 'albumRemoteId',
+        'moodTag', 'waxSeal', 'waxEmblem', 'foilBorder', 'doodlesSerialized'
+      ];
+    }
+
+    function isValidAlbum(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.subtitle is string && data.subtitle.size() <= 120 &&
+             data.accentInk in ['ESPRESSO', 'TERRACOTTA', 'INDIGO', 'FOREST', 'BURGUNDY', 'OCHRE'] &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 32 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function albumKeys() {
+      return ['userId', 'name', 'subtitle', 'accentInk', 'iconKey', 'createdAt', 'updatedAt'];
     }
 
     match /users/{userId} {
@@ -98,8 +137,8 @@ service cloud.firestore {
                          isValidId(userId) &&
                          isValidId(ticketId) &&
                          incoming().userId == request.auth.uid &&
-                         incoming().keys().hasAll(ticketKeys()) &&
-                         incoming().keys().hasOnly(ticketKeys()) &&
+                         incoming().keys().hasAll(ticketRequiredKeys()) &&
+                         incoming().keys().hasOnly(ticketAllowedKeys()) &&
                          isValidTicket(incoming());
 
         allow update: if isOwner(userId) &&
@@ -107,12 +146,306 @@ service cloud.firestore {
                          isValidId(ticketId) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().keys().hasAll(ticketKeys()) &&
-                         incoming().keys().hasOnly(ticketKeys()) &&
+                         incoming().keys().hasAll(ticketRequiredKeys()) &&
+                         incoming().keys().hasOnly(ticketAllowedKeys()) &&
                          isValidTicket(incoming());
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ticketId);
       }
+
+      match /albums/{albumId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(albumId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(albumKeys()) &&
+                         incoming().keys().hasOnly(albumKeys()) &&
+                         isValidAlbum(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(albumId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().keys().hasAll(albumKeys()) &&
+                         incoming().keys().hasOnly(albumKeys()) &&
+                         isValidAlbum(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(albumId);
+      }
+    }
+
+    function isValidSharedAlbum(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.subtitle is string && data.subtitle.size() <= 120 &&
+             data.accentInk in ['ESPRESSO', 'TERRACOTTA', 'INDIGO', 'FOREST', 'BURGUNDY', 'OCHRE'] &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 32 &&
+             data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 12 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 30 &&
+             data.memberCount is int && data.memberCount == data.memberUids.size() &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSharedTicket(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() <= 60 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 30 &&
+             data.title is string && data.title.size() <= 120 &&
+             data.location is string && data.location.size() <= 160 &&
+             data.dateText is string && data.dateText.size() <= 60 &&
+             data.serialNumber is string && data.serialNumber.size() >= 1 && data.serialNumber.size() <= 60 &&
+             data.templateType is string && data.templateType.size() >= 1 && data.templateType.size() <= 40 &&
+             data.colorTheme in ['CREAM_CLASSIC', 'WARM_KRAFT', 'ROSE_PARCHMENT', 'SAGE_LINEN', 'INK_ESPRESSO', 'SLATE_CINEMA'] &&
+             data.fontStyle in ['SERIF', 'HANDWRITTEN', 'MONO', 'SANS'] &&
+             data.backSideNote is string && data.backSideNote.size() <= 2000 &&
+             data.moodTag in ['NONE', 'JOYFUL', 'NOSTALGIC', 'ROMANTIC', 'ADVENTUROUS', 'COZY', 'WILD', 'PEACEFUL'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /sharedAlbums/{albumId} {
+      allow get: if isSignedIn() && isValidId(albumId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(albumId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().memberUids == [request.auth.uid] &&
+                       isValidSharedAlbum(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(albumId) &&
+                       isValidSharedAlbum(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       (
+                         (request.auth.uid == existing().ownerUid) ||
+                         (
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberCount', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(albumId) && existing().ownerUid == request.auth.uid;
+
+      match /tickets/{ticketId} {
+        allow get, list: if isSignedIn() && isValidId(albumId) && (request.auth.uid in existing().memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidId(albumId) &&
+                         isValidId(ticketId) &&
+                         incoming().authorUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidSharedTicket(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(albumId) &&
+                         isValidId(ticketId) &&
+                         existing().authorUid == request.auth.uid &&
+                         incoming().authorUid == existing().authorUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSharedTicket(incoming());
+
+        allow delete: if isSignedIn() && isValidId(albumId) && isValidId(ticketId) &&
+                         (existing().authorUid == request.auth.uid);
+      }
+    }
+
+    match /albumInvites/{inviteCode} {
+      allow get: if isSignedIn() && inviteCode.size() >= 4 && inviteCode.size() <= 12;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       inviteCode.size() >= 4 && inviteCode.size() <= 12 &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().albumId is string && incoming().albumId.size() >= 1 && incoming().albumId.size() <= 128 &&
+                       incoming().albumName is string && incoming().albumName.size() >= 1 && incoming().albumName.size() <= 60 &&
+                       incoming().keys().hasOnly(['albumId', 'albumName', 'ownerUid', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow update: if false;
+    }
+
+    function isValidGiftEnvelope(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.templateType is string && data.templateType.size() >= 1 && data.templateType.size() <= 40 &&
+             data.title is string && data.title.size() <= 120 &&
+             data.names is string && data.names.size() <= 120 &&
+             data.location is string && data.location.size() <= 160 &&
+             data.extraDetail is string && data.extraDetail.size() <= 120 &&
+             data.dateText is string && data.dateText.size() <= 60 &&
+             data.timeText is string && data.timeText.size() <= 40 &&
+             data.message is string && data.message.size() <= 1000 &&
+             data.backSideNote is string && data.backSideNote.size() <= 2000 &&
+             data.serialNumber is string && data.serialNumber.size() >= 1 && data.serialNumber.size() <= 60 &&
+             data.fontStyle in ['SERIF', 'HANDWRITTEN', 'MONO', 'SANS'] &&
+             data.textAlign in ['START', 'CENTER', 'END'] &&
+             data.colorTheme in ['CREAM_CLASSIC', 'WARM_KRAFT', 'ROSE_PARCHMENT', 'SAGE_LINEN', 'INK_ESPRESSO', 'SLATE_CINEMA'] &&
+             data.paperTexture in ['SMOOTH', 'FIBROUS_KRAFT', 'WOVEN_LINEN', 'AGED_PARCHMENT', 'SUBTLE_GRID'] &&
+             data.edgeStyle in ['NOTCHED', 'PERFORATED', 'DECKLE', 'SCALLOPED', 'PUNCH_STUB'] &&
+             data.washiSerialized is string && data.washiSerialized.size() <= 200 &&
+             data.moodTag in ['NONE', 'JOYFUL', 'NOSTALGIC', 'ROMANTIC', 'ADVENTUROUS', 'COZY', 'WILD', 'PEACEFUL'] &&
+             data.waxSeal in ['NONE', 'CRIMSON', 'AGED_GOLD', 'FOREST_WAX', 'MIDNIGHT_NAVY', 'ROSE_WAX'] &&
+             data.waxEmblem in ['HEART', 'STAR', 'PLANE', 'ANCHOR', 'MUSIC', 'INITIAL'] &&
+             data.foilBorder in ['NONE', 'ANTIQUE_GOLD', 'BRUSHED_SILVER', 'ROSE_COPPER', 'CHAMPAGNE'] &&
+             data.doodlesSerialized is string && data.doodlesSerialized.size() <= 16000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /giftEnvelopes/{giftId} {
+      allow get: if isValidId(giftId) && giftId.size() >= 6 && giftId.size() <= 24;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(giftId) &&
+                       giftId.size() >= 6 && giftId.size() <= 24 &&
+                       incoming().senderUid == request.auth.uid &&
+                       isValidGiftEnvelope(incoming());
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().senderUid == request.auth.uid;
+    }
+
+    function isValidConvId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidChatProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.searchKey is string && data.searchKey.size() >= 1 && data.searchKey.size() <= 60 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatInvite(data) {
+      return data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 24 &&
+             data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128 &&
+             data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 60 &&
+             (!('creatorPhotoUrl' in data) || (data.creatorPhotoUrl is string && data.creatorPhotoUrl.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidChatConversation(data) {
+      return data.memberUids is list && data.memberUids.size() == 2 &&
+             data.memberUids[0] is string && data.memberUids[1] is string &&
+             data.memberUids[0] != data.memberUids[1] &&
+             data.memberNames is map && data.memberNames.size() <= 2 &&
+             data.memberPhotos is map && data.memberPhotos.size() <= 2 &&
+             data.lastMessageText is string && data.lastMessageText.size() <= 500 &&
+             data.lastSenderUid is string && data.lastSenderUid.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.lastMessageAt is timestamp && data.lastMessageAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /chatProfiles/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId) &&
+                               isValidId(userId) &&
+                               incoming().userId == request.auth.uid &&
+                               incoming().keys().hasAll(['userId', 'displayName', 'searchKey', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['userId', 'displayName', 'searchKey', 'photoUrl', 'updatedAt']) &&
+                               isValidChatProfile(incoming());
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    match /chatInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode) && inviteCode.size() >= 6 && inviteCode.size() <= 24;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       inviteCode.size() >= 6 && inviteCode.size() <= 24 &&
+                       incoming().creatorUid == request.auth.uid &&
+                       incoming().inviteCode == inviteCode &&
+                       incoming().keys().hasAll(['inviteCode', 'creatorUid', 'creatorName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['inviteCode', 'creatorUid', 'creatorName', 'creatorPhotoUrl', 'createdAt']) &&
+                       isValidChatInvite(incoming());
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().creatorUid == request.auth.uid;
+    }
+
+    match /chatConversations/{convId} {
+      allow get: if isSignedIn() && (resource == null || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn() &&
+                       isValidConvId(convId) &&
+                       (request.auth.uid in incoming().memberUids) &&
+                       incoming().keys().hasAll(['memberUids', 'memberNames', 'memberPhotos', 'lastMessageText', 'lastSenderUid', 'createdAt', 'lastMessageAt']) &&
+                       incoming().keys().hasOnly(['memberUids', 'memberNames', 'memberPhotos', 'lastMessageText', 'lastSenderUid', 'createdAt', 'lastMessageAt']) &&
+                       isValidChatConversation(incoming());
+      allow update: if isSignedIn() &&
+                       isValidConvId(convId) &&
+                       (request.auth.uid in existing().memberUids) &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasAll(['memberUids', 'memberNames', 'memberPhotos', 'lastMessageText', 'lastSenderUid', 'createdAt', 'lastMessageAt']) &&
+                       incoming().keys().hasOnly(['memberUids', 'memberNames', 'memberPhotos', 'lastMessageText', 'lastSenderUid', 'createdAt', 'lastMessageAt']) &&
+                       isValidChatConversation(incoming());
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() &&
+                            isValidConvId(convId) &&
+                            (request.auth.uid in existing().memberUids);
+        allow create: if isSignedIn() &&
+                         isValidConvId(convId) &&
+                         isValidId(messageId) &&
+                         incoming().senderUid == request.auth.uid &&
+                         (request.auth.uid in incoming().memberUids) &&
+                         (request.auth.uid in get(/databases/$(database)/documents/chatConversations/$(convId)).data.memberUids) &&
+                         incoming().memberUids == get(/databases/$(database)/documents/chatConversations/$(convId)).data.memberUids &&
+                         incoming().keys().hasAll(['senderUid', 'senderName', 'text', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderUid', 'senderName', 'text', 'memberUids', 'createdAt']) &&
+                         isValidChatMessage(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && existing().senderUid == request.auth.uid;
+      }
+    }
+
+    function isValidAppNotification(data) {
+      return data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.type in ['CHAT_JOINED', 'CHAT_MESSAGE'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() <= 300 &&
+             data.conversationId is string && data.conversationId.size() <= 260 &&
+             data.read is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /appNotifications/{notifId} {
+      allow get, list: if isSignedIn() && existing().recipientUid == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(notifId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().recipientUid != request.auth.uid &&
+                       incoming().read == false &&
+                       incoming().keys().hasAll(['recipientUid', 'senderUid', 'senderName', 'type', 'title', 'body', 'conversationId', 'read', 'createdAt']) &&
+                       incoming().keys().hasOnly(['recipientUid', 'senderUid', 'senderName', 'type', 'title', 'body', 'conversationId', 'read', 'createdAt']) &&
+                       isValidAppNotification(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(notifId) &&
+                       existing().recipientUid == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+                       incoming().read is bool;
+      allow delete: if isSignedIn() && isValidId(notifId) && existing().recipientUid == request.auth.uid;
     }
   }
 }

@@ -123,6 +123,7 @@ fun TearableVoiceStub(
     onAutoTearConsumed: () -> Unit = {},
     onTicketRecoil: () -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -222,6 +223,10 @@ fun TearableVoiceStub(
                 )
             }
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            com.example.ui.audio.TactileSoundEngine.play(
+                context,
+                com.example.ui.audio.TactileSoundEngine.Cue.PAPER_TEAR
+            )
             onTicketRecoil()
             stage = VoiceStubStage.FALLING
 
@@ -326,15 +331,6 @@ fun TearableVoiceStub(
             repeatMode = RepeatMode.Restart
         ),
         label = "floating_notes"
-    )
-    val hintBounce by infinite.animateFloat(
-        initialValue = -2f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hint_arrow_bounce"
     )
 
     val tTear = tearProgress.value
@@ -615,26 +611,34 @@ fun TearableVoiceStub(
                                 color = colorTheme.ink
                             )
                             Text(
-                                text = if (tTear > 0.08f) "Keep pulling to detach & play!" else "Tear or tap to drop & play",
+                                text = if (tTear > 0.08f) "Keep sliding to detach" else "Slide across seam to listen",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorTheme.mutedInk
                             )
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = colorTheme.accent
+                        Spacer(Modifier.width(10.dp))
+                        // Minimalist attached waveform silhouette (no button!)
+                        Canvas(
+                            modifier = Modifier
+                                .width(54.dp)
+                                .height(22.dp)
                         ) {
-                            Text(
-                                text = "TEAR »",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFFFAF4EB),
-                                modifier = Modifier
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    .offset(x = hintBounce.dp)
-                            )
+                            val barCount = 9
+                            val gap = size.width * 0.06f
+                            val barW = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
+                            val midY = size.height / 2f
+                            val corner = CornerRadius(barW / 2f, barW / 2f)
+                            for (i in 0 until barCount) {
+                                val srcIdx = (i * signatureBars.size / barCount).coerceIn(0, signatureBars.lastIndex)
+                                val base = signatureBars[srcIdx].coerceIn(0.24f, 0.95f)
+                                val h = (size.height * base).coerceAtLeast(4f)
+                                drawRoundRect(
+                                    color = colorTheme.accent.copy(alpha = 0.45f),
+                                    topLeft = Offset(i * (barW + gap), midY - h / 2f),
+                                    size = Size(barW, h),
+                                    cornerRadius = corner
+                                )
+                            }
                         }
                     }
                 } else {

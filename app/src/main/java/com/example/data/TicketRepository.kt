@@ -22,6 +22,8 @@ import java.util.UUID
  */
 interface TicketRepository {
     val tickets: Flow<List<TicketDraft>>
+    val archivedTickets: Flow<List<TicketDraft>>
+    val recycledTickets: Flow<List<TicketDraft>>
     suspend fun getTicket(id: Long): TicketDraft?
     suspend fun getAllTicketsOnce(): List<TicketDraft>
     suspend fun getFavoriteOrLatest(): TicketDraft?
@@ -31,9 +33,19 @@ interface TicketRepository {
     suspend fun setFavorite(id: Long, favorite: Boolean)
     suspend fun updateVoiceNote(id: Long, path: String?, durationMs: Long)
     suspend fun updateBackSideNote(id: Long, note: String)
+    suspend fun updateAlbumId(id: Long, albumId: Long?)
+    suspend fun clearAlbumFromTickets(albumId: Long)
+    suspend fun markEventCompleted(id: Long)
+    suspend fun updateDoodles(id: Long, doodles: String)
+    suspend fun updateCoordinates(id: Long, latitude: Double, longitude: Double)
     suspend fun markSynced(id: Long, remoteId: String, syncedAt: Long)
     suspend fun deleteVoiceNoteFile(path: String?)
+    suspend fun moveToRecycleBin(id: Long)
+    suspend fun setArchived(id: Long, archived: Boolean)
+    suspend fun restoreTicket(id: Long)
     suspend fun deleteTicket(id: Long)
+    suspend fun emptyRecycleBin(): List<TicketDraft>
+    suspend fun purgeExpiredRecycleBin(): List<TicketDraft>
     suspend fun clearAll()
     suspend fun persistPhotoUri(uri: Uri): String?
     suspend fun savePhotoFile(bitmap: Bitmap): String?
@@ -52,6 +64,12 @@ class LocalTicketRepository(
 
     override val tickets: Flow<List<TicketDraft>> =
         dao.observeAll().map { entities -> entities.map { it.toDomain() } }
+
+    override val archivedTickets: Flow<List<TicketDraft>> =
+        dao.observeArchived().map { entities -> entities.map { it.toDomain() } }
+
+    override val recycledTickets: Flow<List<TicketDraft>> =
+        dao.observeRecycleBin().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun getTicket(id: Long): TicketDraft? =
         dao.getById(id)?.toDomain()
@@ -97,6 +115,26 @@ class LocalTicketRepository(
         dao.updateBackSideNote(id, note, System.currentTimeMillis())
     }
 
+    override suspend fun updateAlbumId(id: Long, albumId: Long?) {
+        dao.updateAlbumId(id, albumId, System.currentTimeMillis())
+    }
+
+    override suspend fun clearAlbumFromTickets(albumId: Long) {
+        dao.clearAlbumFromTickets(albumId, System.currentTimeMillis())
+    }
+
+    override suspend fun markEventCompleted(id: Long) {
+        dao.markEventCompleted(id, System.currentTimeMillis())
+    }
+
+    override suspend fun updateDoodles(id: Long, doodles: String) {
+        dao.updateDoodles(id, doodles, System.currentTimeMillis())
+    }
+
+    override suspend fun updateCoordinates(id: Long, latitude: Double, longitude: Double) {
+        dao.updateCoordinates(id, latitude, longitude)
+    }
+
     override suspend fun markSynced(id: Long, remoteId: String, syncedAt: Long) {
         dao.markSynced(id, remoteId, syncedAt)
     }
@@ -108,12 +146,48 @@ class LocalTicketRepository(
         }
     }
 
+    override suspend fun moveToRecycleBin(id: Long) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        dao.moveToRecycleBin(id, deletedAt = now, updatedAt = now)
+    }
+
+    override suspend fun setArchived(id: Long, archived: Boolean) = withContext(Dispatchers.IO) {
+        dao.updateArchived(id, isArchived = archived, updatedAt = System.currentTimeMillis())
+    }
+
+    override suspend fun restoreTicket(id: Long) = withContext(Dispatchers.IO) {
+        dao.restoreFromRecycleBin(id, updatedAt = System.currentTimeMillis())
+    }
+
     override suspend fun deleteTicket(id: Long) = withContext(Dispatchers.IO) {
         val existing = dao.getById(id)
         existing?.voiceNotePath?.let { path ->
             runCatching { File(path).takeIf { it.exists() }?.delete() }
         }
         dao.deleteById(id)
+    }
+
+    override suspend fun emptyRecycleBin(): List<TicketDraft> = withContext(Dispatchers.IO) {
+        val recycled = dao.getAllRecycledOnce().map { it.toDomain() }
+        recycled.forEach { ticket ->
+            ticket.voiceNotePath?.let { path ->
+                runCatching { File(path).takeIf { it.exists() }?.delete() }
+            }
+        }
+        dao.deleteAllRecycled()
+        recycled
+    }
+
+    override suspend fun purgeExpiredRecycleBin(): List<TicketDraft> = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - TicketDraft.RECYCLE_BIN_RETENTION_MS
+        val expired = dao.getExpiredRecycled(cutoff).map { it.toDomain() }
+        expired.forEach { ticket ->
+            ticket.voiceNotePath?.let { path ->
+                runCatching { File(path).takeIf { it.exists() }?.delete() }
+            }
+            dao.deleteById(ticket.id)
+        }
+        expired
     }
 
     override suspend fun clearAll() {

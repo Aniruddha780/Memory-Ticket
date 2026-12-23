@@ -22,7 +22,11 @@ data class UserPreferences(
     val memoriesLockEnabled: Boolean = false,
     val memoriesUseBiometrics: Boolean = true,
     val memoriesPinSalt: String = "",
-    val memoriesPinHash: String = ""
+    val memoriesPinHash: String = "",
+    val soundEffectsEnabled: Boolean = true,
+    val anniversaryRemindersEnabled: Boolean = false,
+    val reminderHour: Int = 9,
+    val reminderMinute: Int = 0
 ) {
     val hasMemoriesPin: Boolean get() = memoriesPinSalt.isNotBlank() && memoriesPinHash.isNotBlank()
 }
@@ -39,6 +43,10 @@ class PreferencesRepository(private val context: Context) {
         val MEMORIES_USE_BIOMETRICS = booleanPreferencesKey("memories_use_biometrics")
         val MEMORIES_PIN_SALT = stringPreferencesKey("memories_pin_salt")
         val MEMORIES_PIN_HASH = stringPreferencesKey("memories_pin_hash")
+        val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
+        val ANNIVERSARY_REMINDERS_ENABLED = booleanPreferencesKey("anniversary_reminders_enabled")
+        val REMINDER_HOUR = androidx.datastore.preferences.core.intPreferencesKey("reminder_hour")
+        val REMINDER_MINUTE = androidx.datastore.preferences.core.intPreferencesKey("reminder_minute")
     }
 
     private val onboardingPrefs by lazy {
@@ -67,6 +75,19 @@ class PreferencesRepository(private val context: Context) {
         onboardingPrefs.edit().putBoolean(KEY_TERMS_ACCEPTED, true).commit()
     }
 
+    fun isSoundEffectsEnabledSync(): Boolean =
+        onboardingPrefs.getBoolean(KEY_SOUND_ENABLED, true)
+
+    fun setSoundEffectsEnabledSync(enabled: Boolean) {
+        onboardingPrefs.edit().putBoolean(KEY_SOUND_ENABLED, enabled).apply()
+    }
+
+    fun getReminderScheduleSync(): Triple<Boolean, Int, Int> = Triple(
+        onboardingPrefs.getBoolean(KEY_REMINDERS_ENABLED, false),
+        onboardingPrefs.getInt(KEY_REMINDER_HOUR, 9),
+        onboardingPrefs.getInt(KEY_REMINDER_MINUTE, 0)
+    )
+
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         val themeStr = prefs[Keys.THEME_MODE]
         val formatStr = prefs[Keys.EXPORT_FORMAT]
@@ -74,6 +95,16 @@ class PreferencesRepository(private val context: Context) {
         if (acceptedFromDataStore && !onboardingPrefs.getBoolean(KEY_TERMS_ACCEPTED, false)) {
             onboardingPrefs.edit().putBoolean(KEY_TERMS_ACCEPTED, true).commit()
         }
+        val soundEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: true
+        val remindersEnabled = prefs[Keys.ANNIVERSARY_REMINDERS_ENABLED] ?: false
+        val remHour = (prefs[Keys.REMINDER_HOUR] ?: 9).coerceIn(0, 23)
+        val remMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59)
+        onboardingPrefs.edit()
+            .putBoolean(KEY_SOUND_ENABLED, soundEnabled)
+            .putBoolean(KEY_REMINDERS_ENABLED, remindersEnabled)
+            .putInt(KEY_REMINDER_HOUR, remHour)
+            .putInt(KEY_REMINDER_MINUTE, remMinute)
+            .apply()
         UserPreferences(
             displayName = prefs[Keys.DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Memory Keeper",
             themeMode = AppThemeMode.entries.firstOrNull { it.name == themeStr } ?: AppThemeMode.PAPER_WARM,
@@ -84,7 +115,11 @@ class PreferencesRepository(private val context: Context) {
             memoriesLockEnabled = prefs[Keys.MEMORIES_LOCK_ENABLED] ?: false,
             memoriesUseBiometrics = prefs[Keys.MEMORIES_USE_BIOMETRICS] ?: true,
             memoriesPinSalt = prefs[Keys.MEMORIES_PIN_SALT] ?: "",
-            memoriesPinHash = prefs[Keys.MEMORIES_PIN_HASH] ?: ""
+            memoriesPinHash = prefs[Keys.MEMORIES_PIN_HASH] ?: "",
+            soundEffectsEnabled = soundEnabled,
+            anniversaryRemindersEnabled = remindersEnabled,
+            reminderHour = remHour,
+            reminderMinute = remMinute
         )
     }
 
@@ -139,8 +174,29 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun updateSoundEffectsEnabled(enabled: Boolean) {
+        setSoundEffectsEnabledSync(enabled)
+        context.dataStore.edit { it[Keys.SOUND_EFFECTS_ENABLED] = enabled }
+    }
+
+    suspend fun updateAnniversaryReminders(enabled: Boolean, hour: Int? = null, minute: Int? = null) {
+        val editor = onboardingPrefs.edit().putBoolean(KEY_REMINDERS_ENABLED, enabled)
+        if (hour != null) editor.putInt(KEY_REMINDER_HOUR, hour.coerceIn(0, 23))
+        if (minute != null) editor.putInt(KEY_REMINDER_MINUTE, minute.coerceIn(0, 59))
+        editor.apply()
+        context.dataStore.edit {
+            it[Keys.ANNIVERSARY_REMINDERS_ENABLED] = enabled
+            if (hour != null) it[Keys.REMINDER_HOUR] = hour.coerceIn(0, 23)
+            if (minute != null) it[Keys.REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
     companion object {
         private const val ONBOARDING_PREFS_NAME = "ticket_memories_onboarding"
         private const val KEY_TERMS_ACCEPTED = "terms_accepted"
+        private const val KEY_SOUND_ENABLED = "sound_effects_enabled"
+        private const val KEY_REMINDERS_ENABLED = "anniversary_reminders_enabled"
+        private const val KEY_REMINDER_HOUR = "reminder_hour"
+        private const val KEY_REMINDER_MINUTE = "reminder_minute"
     }
 }

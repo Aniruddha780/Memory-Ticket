@@ -41,20 +41,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CollectionsBookmark
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Share
@@ -99,31 +99,55 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.example.R
+import com.example.ui.components.AssignAlbumDialog
 import com.example.ui.components.GlassNavItem
+import com.example.ui.components.GlassSelectionAction
+import com.example.ui.components.GlassSelectionMenuItem
 import com.example.ui.components.LiquidGlassBottomBar
 import androidx.compose.ui.platform.LocalContext
+import com.example.ui.screens.ChatInboxScreen
+import com.example.ui.screens.ChatThreadScreen
 import com.example.ui.screens.CreateHubScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MemoriesScreen
+import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TicketEditorScreen
 import com.example.ui.screens.TicketPreviewScreen
+import com.example.ui.screens.TrainLoadingScreen
 import com.example.ui.screens.WelcomeTermsScreen
 import java.io.File
 import java.util.UUID
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AlbumRepository
 import com.example.data.LocalTicketRepository
 import com.example.data.PhotoMetadataExtractor
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.TicketDatabase
+import com.example.data.export.TicketExporter
+import com.example.data.remote.AppNotification
+import com.example.data.remote.ChatConversation
+import com.example.data.remote.ChatInvitePreview
+import com.example.data.remote.ChatRepository
+import com.example.data.remote.GiftEnvelopeRepository
+import com.example.data.remote.SharedAlbumRepository
 import com.example.data.remote.TicketSyncRepository
 import com.example.data.remote.UserProfileRepository
+import com.example.notifications.AnniversaryReminderManager
 import com.example.model.AppThemeMode
+import com.example.model.TicketDraft
+import com.example.ui.audio.TactileSoundEngine
+import com.example.ui.components.AlbumEditorDialog
+import com.example.ui.components.GiftEnvelopeRevealDialog
 import com.example.ui.components.MemoriesLockGate
+import com.example.ui.components.TicketDeleteAnimationOverlay
+import com.example.ui.screens.TicketWrappedDialog
 import com.example.ui.theme.TicketMemoriesTheme
+import com.example.widget.CountdownWidgetUpdater
+import com.example.widget.OnThisDayWidgetUpdater
 import com.example.widget.QuickActionsWidgetProvider
 import com.example.widget.QuickActionsWidgetUpdater
 import com.example.widget.TicketWidgetUpdater
@@ -144,13 +168,16 @@ object TicketRoutes {
     const val TEMPLATES = "templates"
     const val EDITOR = "editor"
     const val PREVIEW = "preview"
+    const val INBOX = "inbox"
+    const val CHAT = "chat"
+    const val NOTIFICATIONS = "notifications"
 }
 
 private val PrimaryTabs = listOf(
     GlassNavItem(TicketRoutes.HOME, "Home", Icons.Outlined.Home, Icons.Filled.Home, "nav_home"),
-    GlassNavItem(TicketRoutes.EXPLORE, "Explore", Icons.Outlined.GridView, Icons.Filled.GridView, "nav_explore"),
-    GlassNavItem(TicketRoutes.CREATE, "Create", Icons.Filled.Add, Icons.Filled.Add, "nav_create", isCenterAction = true),
     GlassNavItem(TicketRoutes.MEMORIES, "Memories", Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark, "nav_memories"),
+    GlassNavItem(TicketRoutes.CREATE, "Create", Icons.Filled.Add, Icons.Filled.Add, "nav_create", isCenterAction = true),
+    GlassNavItem(TicketRoutes.INBOX, "Chat", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble, "nav_chat"),
     GlassNavItem(TicketRoutes.PROFILE, "Profile", Icons.Outlined.PersonOutline, Icons.Filled.Person, "nav_profile")
 )
 
@@ -169,6 +196,10 @@ fun TicketMemoriesApp(
     onClearPendingPlayVoice: () -> Unit = {},
     pendingWidgetAction: String? = null,
     onClearPendingWidgetAction: () -> Unit = {},
+    pendingGiftId: String? = null,
+    onClearPendingGiftId: () -> Unit = {},
+    pendingChatInviteCode: String? = null,
+    onClearPendingChatInviteCode: () -> Unit = {},
     onClearAuthError: () -> Unit,
     onProfileOpened: (onAuthenticated: () -> Unit) -> Unit,
     onSignInWithGoogle: () -> Unit,
@@ -182,18 +213,24 @@ fun TicketMemoriesApp(
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val ticketDb = TicketDatabase.getInstance(app)
                 TicketMemoriesViewModel(
                     repository = LocalTicketRepository(
                         context = app,
-                        dao = TicketDatabase.getInstance(app).ticketDao()
+                        dao = ticketDb.ticketDao()
                     ),
                     preferencesRepository = PreferencesRepository(app),
                     userProfileRepository = UserProfileRepository(db),
+                    albumRepository = AlbumRepository(ticketDb.albumDao()),
                     ticketSyncRepository = TicketSyncRepository(db),
+                    sharedAlbumRepository = SharedAlbumRepository(db),
+                    giftEnvelopeRepository = GiftEnvelopeRepository(db),
                     metadataExtractor = PhotoMetadataExtractor(app),
                     onWidgetRefresh = {
                         TicketWidgetUpdater.refreshAll(app)
                         QuickActionsWidgetUpdater.refreshAll(app)
+                        OnThisDayWidgetUpdater.refreshAll(app)
+                        CountdownWidgetUpdater.refreshAll(app)
                     }
                 )
             }
@@ -215,6 +252,9 @@ fun TicketMemoriesApp(
     val currentRoute = backStackEntry?.destination?.route ?: TicketRoutes.HOME
 
     val savedTickets by viewModel.savedTickets.collectAsStateWithLifecycle()
+    val archivedTickets by viewModel.archivedTickets.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val recycledTickets by viewModel.recycledTickets.collectAsStateWithLifecycle()
     val hasAcceptedTerms by viewModel.hasAcceptedTerms.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val currentDraft by viewModel.currentDraft.collectAsStateWithLifecycle()
@@ -225,7 +265,69 @@ fun TicketMemoriesApp(
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val chatRepository = remember(context) {
+        val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
+        ChatRepository(FirebaseFirestore.getInstance(databaseId))
+    }
+    var activeConversation by remember { mutableStateOf<ChatConversation?>(null) }
+    var pendingChatInviteDialog by remember { mutableStateOf<ChatInvitePreview?>(null) }
+    var isJoiningInviteDialog by remember { mutableStateOf(false) }
+    var showWrappedDialog by remember { mutableStateOf(false) }
+    var showGlobalNewAlbumDialog by remember { mutableStateOf(false) }
+    var receivedGiftState by remember { mutableStateOf<Pair<String, TicketDraft>?>(null) }
+    var selectedMemoryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingBatchDeleteIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var animatingBatchDeleteState by remember { mutableStateOf<Pair<Set<Long>, List<TicketDraft>>?>(null) }
+    var pendingMoveToAlbumIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var pendingCreateAlbumAssignIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var isBatchActionBusy by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Keep signed-in user searchable in Inbox directory
+    LaunchedEffect(currentUserId, userDisplayName, userPhotoUrl) {
+        if (currentUserId != null) {
+            chatRepository.upsertOwnProfile(
+                displayName = userDisplayName.ifBlank { "Memory Keeper" },
+                photoUrl = userPhotoUrl
+            )
+        }
+    }
+
+    // Observe real-time notifications for the signed-in user
+    val notificationsFlow = remember(currentUserId, chatRepository) {
+        if (currentUserId != null) chatRepository.observeNotifications() else null
+    }
+    val notifications by (notificationsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList<AppNotification>()) })
+    val unreadNotificationCount = notifications.count { !it.read }
+
+    // Post real Android OS notification for newly arriving unread items (skip initial backlog)
+    var seenNotificationIds by remember(currentUserId) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(notifications, currentUserId) {
+        if (currentUserId == null) return@LaunchedEffect
+        val currentIds = notifications.map { it.id }.toSet()
+        val previous = seenNotificationIds
+        if (previous == null) {
+            seenNotificationIds = currentIds
+        } else {
+            val fresh = notifications.filter { it.id !in previous && !it.read }
+            fresh.take(3).forEach { item ->
+                AnniversaryReminderManager.postChatNotification(
+                    context = context,
+                    notificationId = (item.id.hashCode() and 0x7FFFFFFF) % 50_000 + 9_000,
+                    title = item.title.ifBlank { "${item.senderName} sent an update" },
+                    body = item.body.ifBlank { "Open Ticket Memories to view." }
+                )
+            }
+            seenNotificationIds = previous + currentIds
+        }
+    }
+
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != TicketRoutes.MEMORIES && selectedMemoryIds.isNotEmpty()) {
+            selectedMemoryIds = emptySet()
+        }
+    }
     val isMemoriesLockActive = preferences.memoriesLockEnabled && preferences.hasMemoriesPin
     var isMemoriesUnlocked by rememberSaveable { mutableStateOf(false) }
     var deferredDeepLinkTicketId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -263,6 +365,38 @@ fun TicketMemoriesApp(
             navController.navigate(TicketRoutes.PREVIEW) {
                 launchSingleTop = true
             }
+        }
+    }
+
+    // Handle incoming shareable gift envelope deep links (ticketmemories://gift/{giftId})
+    LaunchedEffect(pendingGiftId, hasAcceptedTerms) {
+        val giftId = pendingGiftId ?: return@LaunchedEffect
+        if (!hasAcceptedTerms) return@LaunchedEffect
+        onClearPendingGiftId()
+        viewModel.fetchGiftEnvelope(giftId) { result ->
+            if (result != null) {
+                receivedGiftState = result
+            }
+        }
+    }
+
+    // Handle incoming shareable chat invite links (ticketmemories://chat/{inviteCode})
+    // Opens Chat page and shows a Join confirmation dialog instead of auto-joining silently.
+    LaunchedEffect(pendingChatInviteCode, hasAcceptedTerms, currentUserId) {
+        val inviteCode = pendingChatInviteCode ?: return@LaunchedEffect
+        if (!hasAcceptedTerms) return@LaunchedEffect
+        navController.navigate(TicketRoutes.INBOX) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+        if (currentUserId == null) {
+            return@LaunchedEffect
+        }
+        onClearPendingChatInviteCode()
+        val previewResult = chatRepository.previewInvite(inviteCode)
+        previewResult.onSuccess { preview ->
+            pendingChatInviteDialog = preview
         }
     }
 
@@ -304,6 +438,7 @@ fun TicketMemoriesApp(
         captureForEditorSlot = null
 
         if (success && capturedUri != null) {
+            TactileSoundEngine.play(context, TactileSoundEngine.Cue.CAMERA_SHUTTER)
             if (editorSlot != null) {
                 val isMultiSequence = maxPhotos > 1
                 val nextSlot = editorSlot + 1
@@ -527,9 +662,20 @@ fun TicketMemoriesApp(
         }
     }
 
+    var showOpeningLoader by rememberSaveable { mutableStateOf(true) }
+
     TicketMemoriesTheme(themeMode = AppThemeMode.PAPER_WARM) {
         if (!hasAcceptedTerms) {
-            WelcomeTermsScreen(onAccepted = viewModel::acceptTerms)
+            Box(modifier = Modifier.fillMaxSize()) {
+                WelcomeTermsScreen(onAccepted = viewModel::acceptTerms)
+                AnimatedVisibility(
+                    visible = showOpeningLoader,
+                    exit = fadeOut(tween(420, easing = FastOutSlowInEasing)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    TrainLoadingScreen(onFinished = { showOpeningLoader = false })
+                }
+            }
             return@TicketMemoriesTheme
         }
 
@@ -578,7 +724,9 @@ fun TicketMemoriesApp(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            onExploreTemplates = { switchTab(TicketRoutes.EXPLORE) },
+                            onExploreTemplates = {
+                                navController.navigate(TicketRoutes.TEMPLATES) { launchSingleTop = true }
+                            },
                             onSelectTemplate = { tpl ->
                                 viewModel.startNewFromTemplate(tpl, usePendingPhoto = false)
                                 navController.navigate(TicketRoutes.EDITOR)
@@ -589,8 +737,105 @@ fun TicketMemoriesApp(
                             },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onOpenProfile = { switchTab(TicketRoutes.PROFILE) },
-                            onOpenMemories = { switchTab(TicketRoutes.MEMORIES) }
+                            onOpenMemories = { switchTab(TicketRoutes.MEMORIES) },
+                            onOpenNotifications = {
+                                navController.navigate(TicketRoutes.NOTIFICATIONS) { launchSingleTop = true }
+                            },
+                            unreadNotificationCount = unreadNotificationCount
                         )
+                    }
+
+                    composable(TicketRoutes.NOTIFICATIONS) {
+                        NotificationsScreen(
+                            notifications = notifications,
+                            currentUserId = currentUserId,
+                            onSignInWithGoogle = onSignInWithGoogle,
+                            onNotificationClick = { notif ->
+                                coroutineScope.launch {
+                                    if (!notif.read) {
+                                        chatRepository.markNotificationRead(notif.id)
+                                    }
+                                    if (notif.conversationId.isNotBlank()) {
+                                        val res = chatRepository.fetchConversationById(notif.conversationId)
+                                        res.onSuccess { convo ->
+                                            activeConversation = convo
+                                            navController.navigate(TicketRoutes.CHAT) { launchSingleTop = true }
+                                        }
+                                    }
+                                }
+                            },
+                            onMarkAllRead = {
+                                val unreadIds = notifications.filter { !it.read }.map { it.id }
+                                if (unreadIds.isNotEmpty()) {
+                                    coroutineScope.launch {
+                                        chatRepository.markAllNotificationsRead(unreadIds)
+                                    }
+                                }
+                            },
+                            onDeleteNotification = { notif ->
+                                coroutineScope.launch {
+                                    chatRepository.deleteNotification(notif.id)
+                                }
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(TicketRoutes.INBOX) {
+                        ChatInboxScreen(
+                            chatRepository = chatRepository,
+                            currentUserId = currentUserId,
+                            currentUserName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
+                            currentUserPhotoUrl = userPhotoUrl,
+                            onSignInWithGoogle = onSignInWithGoogle,
+                            onOpenConversation = { convo ->
+                                activeConversation = convo
+                                navController.navigate(TicketRoutes.CHAT) { launchSingleTop = true }
+                            },
+                            onShowMessage = {},
+                            onBack = { navController.popBackStack() },
+                            showBackButton = false
+                        )
+                    }
+
+                    composable(TicketRoutes.CHAT) {
+                        val convo = activeConversation
+                        if (convo == null || currentUserId == null) {
+                            LaunchedEffect(Unit) {
+                                navController.popBackStack(TicketRoutes.INBOX, false)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background)
+                            )
+                        } else {
+                            ChatThreadScreen(
+                                chatRepository = chatRepository,
+                                conversation = convo,
+                                currentUserId = currentUserId,
+                                currentUserName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
+                                currentUserPhotoUrl = userPhotoUrl,
+                                onShowMessage = {},
+                                onOpenDeepLink = { rawUrl ->
+                                    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+                                    val host = uri?.host?.lowercase().orEmpty()
+                                    val segment = uri?.pathSegments?.firstOrNull()?.trim().orEmpty()
+                                    if (host == "chat" && segment.isNotBlank()) {
+                                        coroutineScope.launch {
+                                            chatRepository.previewInvite(segment).onSuccess { preview ->
+                                                pendingChatInviteDialog = preview
+                                            }
+                                        }
+                                    } else if (host == "gift" && segment.isNotBlank()) {
+                                        viewModel.fetchGiftEnvelope(segment) { result ->
+                                            if (result != null) receivedGiftState = result
+                                        }
+                                    }
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                     }
 
                     composable(TicketRoutes.CREATE) {
@@ -632,6 +877,7 @@ fun TicketMemoriesApp(
                         } else {
                             MemoriesScreen(
                                 tickets = savedTickets,
+                                albums = albums,
                                 autoStartScan = autoStartScanner,
                                 onAutoStartScanConsumed = { autoStartScanner = false },
                                 onCreateFirst = { launchDeviceCamera(editorSlot = null) },
@@ -645,6 +891,49 @@ fun TicketMemoriesApp(
                                 },
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onDeleteTicket = viewModel::deleteTicket,
+                                onSaveAlbum = { name, subtitle, accent, iconKey, existingId, onSaved ->
+                                    viewModel.saveAlbum(name, subtitle, accent, iconKey, existingId, onSaved)
+                                },
+                                onImportTicketsToAlbum = viewModel::importTicketsToAlbum,
+                                onDeleteAlbum = viewModel::deleteAlbum,
+                                onDuplicateAlbum = viewModel::duplicateAlbum,
+                                onDownloadTickets = { chosen ->
+                                    if (chosen.isNotEmpty()) {
+                                        coroutineScope.launch {
+                                            isBatchActionBusy = true
+                                            val result = TicketExporter.saveTicketsAsPngBatch(context, chosen)
+                                            isBatchActionBusy = false
+                                            viewModel.showToast(result.displayMessage)
+                                        }
+                                    }
+                                },
+                                onArchiveTickets = viewModel::archiveTickets,
+                                onShareTickets = { chosen ->
+                                    if (chosen.isNotEmpty()) {
+                                        coroutineScope.launch {
+                                            isBatchActionBusy = true
+                                            val result = runCatching {
+                                                val uris = TicketExporter.prepareShareUris(context, chosen)
+                                                TicketExporter.launchMultiShareSheet(context, uris, chosen)
+                                            }
+                                            isBatchActionBusy = false
+                                            result.onFailure {
+                                                viewModel.showToast("Share Failed | Could not prepare tickets for sharing.")
+                                            }
+                                        }
+                                    }
+                                },
+                                onMoveTicketsToAlbum = { ids -> pendingMoveToAlbumIds = ids },
+                                onDuplicateTickets = viewModel::duplicateTickets,
+                                onMarkEventCompleted = viewModel::markEventCompleted,
+                                onOpenWrapped = { showWrappedDialog = true },
+                                onCacheCoordinates = viewModel::cacheTicketCoordinates,
+                                selectedIds = selectedMemoryIds,
+                                onSelectedIdsChange = { selectedMemoryIds = it },
+                                isSignedIn = currentUserId != null,
+                                onSignInWithGoogle = onSignInWithGoogle,
+                                onPublishSharedAlbum = viewModel::publishSharedAlbum,
+                                onJoinSharedAlbum = viewModel::joinSharedAlbumByCode,
                                 onShowMessage = viewModel::showToast
                             )
                         }
@@ -695,6 +984,17 @@ fun TicketMemoriesApp(
                                 onClearMemoriesLock = viewModel::clearMemoriesLock,
                                 onClearAllMemories = viewModel::clearAllTickets,
                                 onSignInWithGoogle = onSignInWithGoogle,
+                                archivedTickets = archivedTickets,
+                                onUnarchiveTicket = viewModel::unarchiveTicket,
+                                onDeleteArchivedTicket = viewModel::deleteTicket,
+                                recycledTickets = recycledTickets,
+                                onOpenRecycleBin = viewModel::purgeExpiredRecycleBin,
+                                onRestoreTicket = viewModel::restoreFromRecycleBin,
+                                onDeleteTicketForever = viewModel::permanentlyDeleteTicket,
+                                onEmptyRecycleBin = viewModel::emptyRecycleBin,
+                                onUpdateSoundEffects = viewModel::updateSoundEffectsEnabled,
+                                onUpdateAnniversaryReminders = viewModel::updateAnniversaryReminders,
+                                onOpenWrapped = { showWrappedDialog = true },
                                 onShowMessage = viewModel::showToast,
                                 onSignOut = {
                                     onSignOut()
@@ -743,10 +1043,12 @@ fun TicketMemoriesApp(
                     composable(TicketRoutes.EDITOR) {
                         TicketEditorScreen(
                             draft = currentDraft,
+                            albums = albums,
                             isSaving = isSaving,
                             photoAiState = photoAiState,
                             onRetryAiVerification = viewModel::retryPhotoVerification,
                             onUpdateDraft = viewModel::updateDraft,
+                            onCreateAlbum = { showGlobalNewAlbumDialog = true },
                             onPickPhotoUri = { uri ->
                                 viewModel.setDraftPhotoFromUri(uri, slotIndex = 0, runAiVerification = true)
                             },
@@ -812,6 +1114,9 @@ fun TicketMemoriesApp(
                             onUpdateBackSideNote = { note ->
                                 viewModel.updateBackSideNote(note, persistImmediately = currentDraft.id != 0L)
                             },
+                            onUpdateDoodles = { serialized ->
+                                viewModel.updateTicketDoodles(serialized, persistImmediately = currentDraft.id != 0L)
+                            },
                             onVoiceNoteAttached = { path, durationMs ->
                                 viewModel.attachVoiceNote(path, durationMs, persistImmediately = currentDraft.id != 0L)
                             },
@@ -821,37 +1126,121 @@ fun TicketMemoriesApp(
                             onShowMessage = viewModel::showToast,
                             onBack = { navController.popBackStack() },
                             autoTearVoice = autoTearVoiceForPreview,
-                            onAutoTearVoiceConsumed = { autoTearVoiceForPreview = false }
+                            onAutoTearVoiceConsumed = { autoTearVoiceForPreview = false },
+                            isSignedIn = currentUserId != null,
+                            onSignInWithGoogle = onSignInWithGoogle,
+                            onShareGiftLink = viewModel::publishGiftLink
                         )
                     }
                 }
             }
 
-            // Minimal modern floating notification banner
-            AnimatedVisibility(
-                visible = toastMessage != null,
-                enter = slideInVertically(initialOffsetY = { -it }) +
-                    fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                    scaleIn(initialScale = 0.96f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
-                exit = slideOutVertically(targetOffsetY = { -it }) +
-                    fadeOut(tween(180, easing = FastOutSlowInEasing)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                AnimatedContent(
-                    targetState = toastMessage.orEmpty(),
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                    label = "notification_banner"
-                ) { raw ->
-                    ModernNotificationBanner(
-                        rawMessage = raw,
-                        onDismiss = viewModel::clearToast
+            // Floating notification popups removed per user request (alerts live in the Notifications page).
+            // Floating iOS-style Liquid Glass dynamic bottom bar (swaps icons during Memories multi-select)
+            val memorySelectionActions = if (currentRoute == TicketRoutes.MEMORIES && selectedMemoryIds.isNotEmpty()) {
+                listOf(
+                    GlassSelectionAction(
+                        id = "share_selected",
+                        label = "Share",
+                        icon = Icons.Outlined.Share,
+                        testTag = "selection_bar_share",
+                        enabled = !isBatchActionBusy,
+                        onClick = {
+                            val chosen = savedTickets.filter { it.id in selectedMemoryIds }
+                            if (chosen.isNotEmpty()) {
+                                coroutineScope.launch {
+                                    isBatchActionBusy = true
+                                    val result = runCatching {
+                                        val uris = TicketExporter.prepareShareUris(context, chosen)
+                                        TicketExporter.launchMultiShareSheet(context, uris, chosen)
+                                    }
+                                    isBatchActionBusy = false
+                                    result.onFailure {
+                                        viewModel.showToast("Share Failed | Could not prepare selected tickets for sharing.")
+                                    }.onSuccess {
+                                        selectedMemoryIds = emptySet()
+                                    }
+                                }
+                            }
+                        }
+                    ),
+                    GlassSelectionAction(
+                        id = "archive_selected",
+                        label = "Archive",
+                        icon = Icons.Outlined.Archive,
+                        testTag = "selection_bar_archive",
+                        enabled = !isBatchActionBusy,
+                        onClick = {
+                            val ids = selectedMemoryIds
+                            selectedMemoryIds = emptySet()
+                            viewModel.archiveTickets(ids)
+                        }
+                    ),
+                    GlassSelectionAction(
+                        id = "download_all",
+                        label = "Download",
+                        icon = Icons.Outlined.Download,
+                        testTag = "selection_bar_download",
+                        enabled = !isBatchActionBusy,
+                        onClick = {
+                            val chosen = savedTickets.filter { it.id in selectedMemoryIds }
+                            if (chosen.isNotEmpty()) {
+                                coroutineScope.launch {
+                                    isBatchActionBusy = true
+                                    val result = TicketExporter.saveTicketsAsPngBatch(context, chosen)
+                                    isBatchActionBusy = false
+                                    viewModel.showToast(result.displayMessage)
+                                    if (result.success) selectedMemoryIds = emptySet()
+                                }
+                            }
+                        }
+                    ),
+                    GlassSelectionAction(
+                        id = "delete_selected",
+                        label = "Delete",
+                        icon = Icons.Outlined.DeleteOutline,
+                        testTag = "selection_bar_delete",
+                        isDestructive = true,
+                        enabled = !isBatchActionBusy,
+                        onClick = {
+                            pendingBatchDeleteIds = selectedMemoryIds
+                        }
+                    ),
+                    GlassSelectionAction(
+                        id = "more_selected",
+                        label = "More",
+                        icon = Icons.Outlined.MoreVert,
+                        testTag = "selection_bar_more",
+                        enabled = !isBatchActionBusy,
+                        menuItems = listOf(
+                            GlassSelectionMenuItem(
+                                id = "move_to_album",
+                                label = "Move to album",
+                                icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+                                testTag = "selection_bar_menu_move_album",
+                                onClick = {
+                                    pendingMoveToAlbumIds = selectedMemoryIds
+                                }
+                            ),
+                            GlassSelectionMenuItem(
+                                id = "duplicate_selected",
+                                label = "Duplicate",
+                                icon = Icons.Outlined.ContentCopy,
+                                testTag = "selection_bar_menu_duplicate",
+                                onClick = {
+                                    val ids = selectedMemoryIds
+                                    selectedMemoryIds = emptySet()
+                                    viewModel.duplicateTickets(ids)
+                                }
+                            )
+                        ),
+                        onClick = {}
                     )
-                }
+                )
+            } else {
+                null
             }
-            // Floating iOS-style Liquid Glass dynamic bottom bar
+
             AnimatedVisibility(
                 visible = showBottomBar,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -861,7 +1250,8 @@ fun TicketMemoriesApp(
                 LiquidGlassBottomBar(
                     items = PrimaryTabs,
                     currentRoute = currentRoute,
-                    onSelectRoute = ::switchTab
+                    onSelectRoute = ::switchTab,
+                    selectionActions = memorySelectionActions
                 )
             }
 
@@ -1060,6 +1450,201 @@ fun TicketMemoriesApp(
                     }
                 )
             }
+
+            pendingBatchDeleteIds?.let { ids ->
+                AlertDialog(
+                    onDismissRequest = { pendingBatchDeleteIds = null },
+                    title = {
+                        Text(
+                            text = if (ids.size == 1) "Move ticket to Recycle Bin?" else "Move ${ids.size} tickets to Recycle Bin?",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = if (ids.size == 1) {
+                                "This ticket will be moved to the Recycle Bin for 30 days."
+                            } else {
+                                "These ${ids.size} tickets will be moved to the Recycle Bin for 30 days."
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val chosenDrafts = savedTickets.filter { it.id in ids }
+                                pendingBatchDeleteIds = null
+                                selectedMemoryIds = emptySet()
+                                if (chosenDrafts.isNotEmpty()) {
+                                    animatingBatchDeleteState = ids to chosenDrafts
+                                } else {
+                                    viewModel.deleteTicketsBatch(ids)
+                                }
+                            },
+                            modifier = Modifier.testTag("confirm_batch_delete_button")
+                        ) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingBatchDeleteIds = null }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
+            pendingChatInviteDialog?.let { invite ->
+                AlertDialog(
+                    onDismissRequest = {
+                        if (!isJoiningInviteDialog) pendingChatInviteDialog = null
+                    },
+                    title = {
+                        Text(
+                            text = "Join chat?",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "${invite.creatorName} invited you to chat on Ticket Memories. Would you like to join?",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = !isJoiningInviteDialog,
+                            onClick = {
+                                if (!isJoiningInviteDialog) {
+                                    isJoiningInviteDialog = true
+                                    coroutineScope.launch {
+                                        val res = chatRepository.acceptInvite(
+                                            rawLinkOrCode = invite.inviteCode,
+                                            myName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
+                                            myPhotoUrl = userPhotoUrl
+                                        )
+                                        isJoiningInviteDialog = false
+                                        pendingChatInviteDialog = null
+                                        res.onSuccess { convo ->
+                                            activeConversation = convo
+                                            navController.navigate(TicketRoutes.CHAT) { launchSingleTop = true }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("confirm_join_chat_button")
+                        ) {
+                            Text(
+                                text = if (isJoiningInviteDialog) "Joining..." else "Join",
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            enabled = !isJoiningInviteDialog,
+                            onClick = { pendingChatInviteDialog = null },
+                            modifier = Modifier.testTag("cancel_join_chat_button")
+                        ) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
+            animatingBatchDeleteState?.let { (ids, drafts) ->
+                val lead = drafts.first()
+                TicketDeleteAnimationOverlay(
+                    ticket = lead,
+                    extraTickets = drafts.drop(1),
+                    animationKey = ids.sorted().joinToString("_"),
+                    onAnimationComplete = {
+                        animatingBatchDeleteState = null
+                        viewModel.deleteTicketsBatch(ids)
+                    }
+                )
+            }
+
+            if (showWrappedDialog) {
+                TicketWrappedDialog(
+                    tickets = savedTickets,
+                    onShowMessage = viewModel::showToast,
+                    onDismiss = { showWrappedDialog = false }
+                )
+            }
+
+            pendingMoveToAlbumIds?.let { ids ->
+                val commonAlbumId = remember(ids, savedTickets) {
+                    val albumIds = savedTickets.filter { it.id in ids }.map { it.albumId }.distinct()
+                    if (albumIds.size == 1) albumIds.first() else null
+                }
+                AssignAlbumDialog(
+                    albums = albums,
+                    currentAlbumId = commonAlbumId,
+                    onDismiss = { pendingMoveToAlbumIds = null },
+                    onSelectAlbum = { targetAlbumId ->
+                        pendingMoveToAlbumIds = null
+                        selectedMemoryIds = emptySet()
+                        viewModel.moveTicketsToAlbum(ids, targetAlbumId)
+                    },
+                    onCreateAlbum = {
+                        pendingCreateAlbumAssignIds = ids
+                        pendingMoveToAlbumIds = null
+                        showGlobalNewAlbumDialog = true
+                    }
+                )
+            }
+
+            if (showGlobalNewAlbumDialog) {
+                AlbumEditorDialog(
+                    existing = null,
+                    onDismiss = {
+                        showGlobalNewAlbumDialog = false
+                        pendingCreateAlbumAssignIds = null
+                    },
+                    onSave = { name, subtitle, accent, iconKey ->
+                        val assignIds = pendingCreateAlbumAssignIds
+                        pendingCreateAlbumAssignIds = null
+                        showGlobalNewAlbumDialog = false
+                        viewModel.saveAlbum(name, subtitle, accent, iconKey) { createdId ->
+                            if (!assignIds.isNullOrEmpty()) {
+                                selectedMemoryIds = emptySet()
+                                viewModel.moveTicketsToAlbum(assignIds, createdId)
+                            } else {
+                                viewModel.updateDraft { it.copy(albumId = createdId) }
+                            }
+                        }
+                    }
+                )
+            }
+
+            receivedGiftState?.let { (senderName, giftDraft) ->
+                GiftEnvelopeRevealDialog(
+                    draft = giftDraft,
+                    senderName = senderName,
+                    isSignedIn = currentUserId != null,
+                    onSignInWithGoogle = onSignInWithGoogle,
+                    onSaveReceivedGift = { draftToSave ->
+                        receivedGiftState = null
+                        viewModel.saveReceivedGiftTicket(draftToSave) {
+                            navController.navigate(TicketRoutes.PREVIEW) {
+                                launchSingleTop = true
+                            }
+                        }
+                    },
+                    onShowMessage = viewModel::showToast,
+                    onDismiss = { receivedGiftState = null }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showOpeningLoader,
+                exit = fadeOut(tween(420, easing = FastOutSlowInEasing)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                TrainLoadingScreen(onFinished = { showOpeningLoader = false })
+            }
         }
     }
 }
@@ -1071,100 +1656,5 @@ private fun createTempCameraUri(context: Context): Pair<Uri?, String?> {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         uri to file.absolutePath
     }.getOrDefault(null to null)
-}
-
-@Composable
-private fun ModernNotificationBanner(
-    rawMessage: String,
-    onDismiss: () -> Unit
-) {
-    val parts = rawMessage.split(" | ", limit = 2)
-    val hasExplicitTitle = parts.size == 2
-    val lower = rawMessage.lowercase()
-
-    val isError = listOf("fail", "error", "could not", "unsupported", "unable", "missing", "cancelled", "too short", "needed").any { it in lower }
-    val isVoice = "voice" in lower || "microphone" in lower || "recording" in lower
-    val isDownload = "download" in lower || "saved png" in lower || "saved jpeg" in lower || "saved pdf" in lower
-    val isShare = "share" in lower
-    val isDelete = "removed" in lower || "deleted" in lower || "cleared" in lower
-    val isInfo = "no changes" in lower || "no camera" in lower || "up to date" in lower
-
-    val title = if (hasExplicitTitle) {
-        parts[0].trim()
-    } else {
-        when {
-            isError -> "Action Needed"
-            isVoice -> "Voice Memory"
-            isDownload -> "Ticket Downloaded"
-            isShare -> "Ready to Share"
-            isDelete -> "Memories Updated"
-            isInfo -> "Already Up to Date"
-            else -> "Done"
-        }
-    }
-    val detail = if (hasExplicitTitle) parts[1].trim() else rawMessage.trim()
-
-    val icon = when {
-        isError -> Icons.Outlined.ErrorOutline
-        isVoice -> Icons.Outlined.Mic
-        isDownload -> Icons.Outlined.Download
-        isShare -> Icons.Outlined.Share
-        isDelete -> Icons.Outlined.DeleteOutline
-        isInfo -> Icons.Outlined.Info
-        else -> Icons.Outlined.CheckCircle
-    }
-    val accent = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.24f)),
-        shadowElevation = 6.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onDismiss)
-            .testTag("modern_notification_banner")
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = accent.copy(alpha = 0.12f),
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (detail.isNotBlank()) {
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
 }
 

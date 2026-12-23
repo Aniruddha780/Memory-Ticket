@@ -20,4 +20,8 @@
     <string name="widget_quick_actions_description">Take photos, upload, open memories, or scan ticket codes fast.</string>
     <string name="widget_empty_title">No favorite ticket yet</string>
     <string name="widget_empty_subtitle">Tap to open Ticket Memories</string>
+    <string name="widget_otd_label">On This Day</string>
+    <string name="widget_otd_description">Revisit an anniversary or throwback ticket every day.</string>
+    <string name="widget_countdown_label">Event Countdown</string>
+    <string name="widget_countdown_description">Track days left until your next upcoming ticket event.</string>
 </resources>

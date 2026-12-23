@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ConfirmationNumber
@@ -32,8 +34,11 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
@@ -68,10 +73,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.example.data.local.UserPreferences
+import com.example.model.TicketDraft
 import com.example.ui.TicketSyncState
+import com.example.ui.components.ArchivedTicketsDialog
 import com.example.ui.components.DashedLineHorizontal
 import com.example.ui.components.PaperGrainOverlay
+import com.example.ui.components.RecycleBinDialog
+import com.example.notifications.AnniversaryReminderManager
 import com.example.ui.security.MemoriesLockHelper
+import com.example.widget.CountdownWidgetUpdater
+import com.example.widget.OnThisDayWidgetUpdater
 import com.example.widget.QuickActionsWidgetUpdater
 import com.example.widget.TicketWidgetUpdater
 import java.text.SimpleDateFormat
@@ -99,13 +110,38 @@ fun ProfileScreen(
     onClearAllMemories: () -> Unit,
     onSignInWithGoogle: () -> Unit,
     onSignOut: () -> Unit,
+    archivedTickets: List<TicketDraft> = emptyList(),
+    onUnarchiveTicket: (Long) -> Unit = {},
+    onDeleteArchivedTicket: (Long) -> Unit = {},
+    recycledTickets: List<TicketDraft> = emptyList(),
+    onOpenRecycleBin: () -> Unit = {},
+    onRestoreTicket: (Long) -> Unit = {},
+    onDeleteTicketForever: (Long) -> Unit = {},
+    onEmptyRecycleBin: () -> Unit = {},
+    onUpdateSoundEffects: (Boolean) -> Unit = {},
+    onUpdateAnniversaryReminders: (Boolean, Int?, Int?) -> Unit = { _, _, _ -> },
+    onOpenWrapped: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onUpdateAnniversaryReminders(true, preferences.reminderHour, preferences.reminderMinute)
+            AnniversaryReminderManager.scheduleDaily(context, preferences.reminderHour, preferences.reminderMinute)
+            onShowMessage("Reminders Enabled | Daily check scheduled for your ticket anniversaries & events.")
+        } else {
+            onUpdateAnniversaryReminders(false, null, null)
+            onShowMessage("Permission Needed | Allow notifications in Settings to receive anniversary alerts.")
+        }
+    }
     val biometricsSupported = remember(context) { MemoriesLockHelper.canUseBiometrics(context) }
     var showNameDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showRecycleBin by remember { mutableStateOf(false) }
+    var showArchivedDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinConfirm by remember { mutableStateOf("") }
@@ -540,6 +576,267 @@ fun ProfileScreen(
                             )
                         }
                     }
+
+                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("On This Day Widget", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Vintage throwback ticket with shuffle button for daily memories.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    val pinned = OnThisDayWidgetUpdater.requestPin(context)
+                                    if (pinned) {
+                                        onShowMessage("Widget Ready | Confirm on your home screen to add On This Day.")
+                                    } else {
+                                        onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick On This Day.")
+                                    }
+                                }
+                                .testTag("profile_add_otd_widget_button"),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Text(
+                                text = "Add",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+
+                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Event Countdown Widget", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Live D-DAY kraft stub counting down to your next upcoming ticket.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    val pinned = CountdownWidgetUpdater.requestPin(context)
+                                    if (pinned) {
+                                        onShowMessage("Widget Ready | Confirm on your home screen to add Event Countdown.")
+                                    } else {
+                                        onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick Event Countdown.")
+                                    }
+                                }
+                                .testTag("profile_add_countdown_widget_button"),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Text(
+                                text = "Add",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Tactile Sound Effects & Anniversary Reminders
+            item {
+                SettingsGroupCard(title = "Experience & Reminders") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.GraphicEq,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Paper & shutter sounds", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Tactile tear, camera shutter, stamp & flip cues (respects mute).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.soundEffectsEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdateSoundEffects(checked)
+                                if (checked) {
+                                    com.example.ui.audio.TactileSoundEngine.play(
+                                        context,
+                                        com.example.ui.audio.TactileSoundEngine.Cue.STAMP_THUD
+                                    )
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("profile_sound_effects_switch")
+                        )
+                    }
+
+                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Anniversary reminders", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Gentle alerts for 1-month/yearly flashbacks & upcoming events.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.anniversaryRemindersEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    if (AnniversaryReminderManager.hasNotificationPermission(context)) {
+                                        onUpdateAnniversaryReminders(true, preferences.reminderHour, preferences.reminderMinute)
+                                        AnniversaryReminderManager.scheduleDaily(context, preferences.reminderHour, preferences.reminderMinute)
+                                        onShowMessage("Reminders Enabled | We'll check your memories daily.")
+                                    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                        notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else {
+                                    onUpdateAnniversaryReminders(false, null, null)
+                                    AnniversaryReminderManager.cancel(context)
+                                    onShowMessage("Reminders Paused | Daily anniversary alerts turned off.")
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("profile_reminders_switch")
+                        )
+                    }
+
+                    if (preferences.anniversaryRemindersEnabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(9 to "Morning 9 AM", 19 to "Evening 7 PM").forEach { (hour, label) ->
+                                val selected = preferences.reminderHour == hour
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            onUpdateAnniversaryReminders(true, hour, 0)
+                                            AnniversaryReminderManager.scheduleDaily(context, hour, 0)
+                                        }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = {
+                                    val sent = AnniversaryReminderManager.sendPreviewNotification(context)
+                                    if (sent) {
+                                        onShowMessage("Preview Sent | Check your notification shade.")
+                                    } else {
+                                        onShowMessage("Permission Needed | Allow notifications first.")
+                                    }
+                                }
+                            ) {
+                                Text("Test")
+                            }
+                        }
+                    }
+
+                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenWrapped)
+                            .padding(vertical = 8.dp)
+                            .testTag("profile_open_wrapped_row"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Yearly Ticket Wrapped", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Replay your animated year-in-review story & share a summary card.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text("Play", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
 
@@ -679,6 +976,119 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Archived Tickets
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_archived_button")
+                        .clickable { showArchivedDialog = true },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Archive,
+                            contentDescription = "Archived Tickets",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Archived Tickets",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = if (archivedTickets.isEmpty()) {
+                                    "Tuck away memories off your main rail"
+                                } else {
+                                    "${archivedTickets.size} archived ticket${if (archivedTickets.size == 1) "" else "s"}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (archivedTickets.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Text(
+                                    text = archivedTickets.size.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Recycle Bin (30-day recovery)
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_recycle_bin_button")
+                        .clickable {
+                            onOpenRecycleBin()
+                            showRecycleBin = true
+                        },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.RestoreFromTrash,
+                            contentDescription = "Recycle Bin",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Recycle Bin",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = if (recycledTickets.isEmpty()) {
+                                    "Deleted tickets stay here for 30 days"
+                                } else {
+                                    "${recycledTickets.size} ticket${if (recycledTickets.size == 1) "" else "s"} · auto-deletes after 30 days"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (recycledTickets.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Text(
+                                    text = recycledTickets.size.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     }
@@ -861,6 +1271,25 @@ fun ProfileScreen(
             dismissButton = {
                 TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showArchivedDialog) {
+        ArchivedTicketsDialog(
+            archivedTickets = archivedTickets,
+            onUnarchiveTicket = onUnarchiveTicket,
+            onDeleteTicket = onDeleteArchivedTicket,
+            onDismiss = { showArchivedDialog = false }
+        )
+    }
+
+    if (showRecycleBin) {
+        RecycleBinDialog(
+            recycledTickets = recycledTickets,
+            onRestoreTicket = onRestoreTicket,
+            onDeleteForever = onDeleteTicketForever,
+            onEmptyBin = onEmptyRecycleBin,
+            onDismiss = { showRecycleBin = false }
         )
     }
 }

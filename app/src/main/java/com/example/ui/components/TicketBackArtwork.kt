@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EditNote
@@ -30,7 +29,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,83 +59,32 @@ fun TicketBackArtwork(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 22.dp)
             ) {
-                // Header row with cancellation postmark
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                // Clean header row (no corner stamp — keeps focus on centered vintage watermark)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "KEEPSAKE NOTES · BACK",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        color = theme.mutedInk
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = draft.title.ifBlank { draft.templateType.displayName },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (draft.names.isNotBlank()) {
                         Text(
-                            text = "KEEPSAKE NOTES · BACK",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.6.sp,
-                            color = theme.mutedInk
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = draft.title.ifBlank { draft.templateType.displayName },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = theme.ink,
+                            text = draft.names,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.mutedInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (draft.names.isNotBlank()) {
-                            Text(
-                                text = draft.names,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = theme.mutedInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.width(12.dp))
-
-                    // Circular postal cancellation mark with verified date & location
-                    Box(
-                        modifier = Modifier
-                            .size(66.dp)
-                            .border(1.5.dp, theme.accent.copy(alpha = 0.8f), CircleShape)
-                            .padding(3.dp)
-                            .border(0.8.dp, theme.accent.copy(alpha = 0.55f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        ) {
-                            Text(
-                                text = draft.location.ifBlank { "VERIFIED" }.uppercase().take(10),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 5.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = theme.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = draft.dateText.uppercase().take(12),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 6.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = theme.ink,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = draft.timeText.uppercase().take(8),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 5.5.sp,
-                                color = theme.mutedInk,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center
-                            )
-                        }
                     }
                 }
 
@@ -176,24 +123,28 @@ fun TicketBackArtwork(
                             color = theme.ink,
                             maxLines = 6,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = 2.dp)
                         )
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 6.dp)
+                            modifier = Modifier.padding(top = 4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.EditNote,
                                 contentDescription = null,
                                 tint = theme.mutedInk.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Write a private journal note, inside joke, or memory details for the back of this ticket.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = theme.mutedInk.copy(alpha = 0.78f)
+                                text = "Write a private journal note…",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Serif
+                                ),
+                                color = theme.mutedInk.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -260,6 +211,20 @@ fun TicketBackArtwork(
                 locationText = draft.location,
                 serialNumber = draft.serialNumber,
                 isBackSide = true,
+                modifier = Modifier.matchParentSize()
+            )
+
+            // Handwritten ink doodles overlay
+            DoodleOverlay(
+                doodlesSerialized = draft.doodlesSerialized,
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 16.dp, vertical = 54.dp)
+            )
+
+            // Embossed foil border sheen
+            FoilBorderOverlay(
+                style = draft.foilBorder,
                 modifier = Modifier.matchParentSize()
             )
         }

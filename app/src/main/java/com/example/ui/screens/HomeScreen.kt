@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +76,8 @@ fun HomeScreen(
     onToggleFavorite: (TicketDraft) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenMemories: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
+    unreadNotificationCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val floatTransition = rememberInfiniteTransition(label = "booth_float")
@@ -113,7 +116,57 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 116.dp)
         ) {
             item {
-                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 12.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            IconButton(
+                                onClick = onOpenNotifications,
+                                modifier = Modifier.testTag("home_notifications_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Notifications,
+                                    contentDescription = if (unreadNotificationCount > 0) {
+                                        "Notifications, $unreadNotificationCount unread"
+                                    } else {
+                                        "Notifications"
+                                    },
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                        if (unreadNotificationCount > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 4.dp)
+                                    .size(if (unreadNotificationCount > 9) 18.dp else 16.dp)
+                                    .testTag("home_notifications_badge")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onError,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Hero Section
@@ -124,7 +177,6 @@ fun HomeScreen(
                         .padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.hero_title),
                         style = MaterialTheme.typography.displaySmall,

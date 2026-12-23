@@ -1,201 +1,177 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FlipCameraAndroid
-import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
- * Signature tactile brass-and-kraft coin flip medallion positioned on the ticket edge.
- * Features a slow-orbiting dashed ring, subtle breathing elevation, and a 3D coin turn on flip.
+ * Minimalist animated folded-paper corner curl ("page peel" dog-ear) tucked cleanly at the
+ * bottom-right corner of a ticket. Gently breathes to invite a flip without cluttering the artwork.
  */
 @Composable
-fun SpecialFlipMedallion(
+fun TicketCornerPeelButton(
     isFlipped: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     testTag: String = "special_flip_button"
 ) {
-    val density = LocalDensity.current.density
-    val infiniteTransition = rememberInfiniteTransition(label = "flip_medallion_orbit")
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
+    val infiniteTransition = rememberInfiniteTransition(label = "corner_peel_breath")
+    val peelBreath by infiniteTransition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbit_ring"
-    )
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "medallion_pulse"
+        label = "peel_breath"
     )
 
-    val coinSpin by animateFloatAsState(
-        targetValue = if (isFlipped) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "coin_spin"
+    val flipScale by animateFloatAsState(
+        targetValue = if (isFlipped) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 280f),
+        label = "peel_flip_scale"
     )
 
-    val accentRingColor = MaterialTheme.colorScheme.primary
-    val warmGold = Color(0xFFC8A06E)
-    val deepKraft = Color(0xFF5A3F2B)
-    val creamInk = Color(0xFFFAF4EB)
+    val paperLight = Color(0xFFFCF7F0)
+    val paperFoldShadow = Color(0xFFD8C6B0)
+    val creaseColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.58f)
+    val arrowInk = MaterialTheme.colorScheme.primary
+    val soundContext = androidx.compose.ui.platform.LocalContext.current
 
     Box(
         modifier = modifier
-            .size(56.dp)
+            .size(54.dp)
             .testTag(testTag)
-            .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = false, radius = 32.dp),
-                onClick = onClick
+                indication = ripple(bounded = false, radius = 28.dp),
+                onClick = {
+                    com.example.ui.audio.TactileSoundEngine.play(
+                        soundContext,
+                        com.example.ui.audio.TactileSoundEngine.Cue.PAPER_FLIP
+                    )
+                    onClick()
+                }
             ),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.BottomEnd
     ) {
-        // Rotating dashed vintage stamp halo
         Canvas(
             modifier = Modifier
-                .size(54.dp)
+                .size(44.dp)
                 .graphicsLayer {
-                    rotationZ = orbitAngle
-                    scaleX = pulseScale
-                    scaleY = pulseScale
+                    scaleX = peelBreath * flipScale
+                    scaleY = peelBreath * flipScale
                 }
         ) {
-            drawCircle(
-                color = warmGold.copy(alpha = 0.65f),
-                style = Stroke(
-                    width = 1.6.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f), 0f)
+            val w = size.width
+            val h = size.height
+            val fold = w * 0.76f
+
+            // Soft recessed dark shadow triangle beneath the curled corner
+            val underShadow = Path().apply {
+                moveTo(w, h - fold)
+                lineTo(w - fold, h)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(
+                path = underShadow,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF3E2B1E).copy(alpha = 0.22f),
+                        Color(0xFF3E2B1E).copy(alpha = 0.06f)
+                    ),
+                    start = Offset(w - fold * 0.5f, h - fold * 0.5f),
+                    end = Offset(w, h)
                 )
+            )
+
+            // Raised curled paper flap
+            val flap = Path().apply {
+                moveTo(w, h - fold)
+                lineTo(w - fold, h)
+                quadraticTo(w - fold * 0.58f, h - fold * 0.58f, w - fold * 0.14f, h - fold * 0.14f)
+                close()
+            }
+            drawPath(
+                path = flap,
+                brush = Brush.linearGradient(
+                    colors = listOf(paperLight, paperFoldShadow),
+                    start = Offset(w - fold * 0.7f, h - fold * 0.7f),
+                    end = Offset(w, h)
+                )
+            )
+
+            // Crisp diagonal crease line
+            drawLine(
+                color = creaseColor,
+                start = Offset(w, h - fold),
+                end = Offset(w - fold, h),
+                strokeWidth = 1.2.dp.toPx()
+            )
+            // Subtle bottom-left edge of flap
+            drawPath(
+                path = Path().apply {
+                    moveTo(w, h - fold)
+                    lineTo(w - fold * 0.14f, h - fold * 0.14f)
+                    lineTo(w - fold, h)
+                },
+                color = creaseColor.copy(alpha = 0.35f),
+                style = Stroke(width = 0.9.dp.toPx())
             )
         }
 
-        // Tactile 3D-spinning brass/kraft medallion button
-        Surface(
+        // Tiny understated curved flip arrow perched cleanly on the corner fold
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.Undo,
+            contentDescription = if (isFlipped) "Flip to front" else "Flip to back",
+            tint = arrowInk.copy(alpha = 0.85f),
             modifier = Modifier
-                .size(46.dp)
-                .shadow(elevation = 6.dp, shape = CircleShape)
+                .size(14.dp)
+                .offset(x = (-10).dp, y = (-10).dp)
                 .graphicsLayer {
-                    rotationY = coinSpin
-                    cameraDistance = 12f * density
-                },
-            shape = CircleShape,
-            color = if (isFlipped) deepKraft else accentRingColor,
-            border = BorderStroke(1.8.dp, warmGold.copy(alpha = 0.9f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = if (isFlipped) {
-                                listOf(Color(0xFF705038), Color(0xFF473020))
-                            } else {
-                                listOf(Color(0xFF8C674A), deepKraft)
-                            }
-                        )
-                    )
-                    .graphicsLayer {
-                        if (coinSpin > 90f) rotationY = 180f
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(
-                    targetState = isFlipped,
-                    transitionSpec = {
-                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f)) togetherWith
-                            (fadeOut(tween(120)) + scaleOut(targetScale = 0.8f))
-                    },
-                    label = "flip_icon_label"
-                ) { backVisible ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = if (backVisible) Icons.Outlined.Replay else Icons.Outlined.FlipCameraAndroid,
-                            contentDescription = if (backVisible) "Flip to front" else "Flip to back",
-                            tint = creamInk,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (backVisible) "FRONT" else "BACK",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 6.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.6.sp,
-                            color = creamInk
-                        )
-                    }
+                    rotationZ = if (isFlipped) 180f else 0f
                 }
-            }
-        }
+        )
     }
 }
 
 /**
- * Reusable 3D flippable ticket stage with the signature edge-mounted Flip Medallion.
- * Keeps the front view mounted when flipped so export capture always succeeds.
+ * Reusable 3D flippable ticket stage with a minimalist animated folded-paper corner curl
+ * on the bottom-right edge (no bulky coin or overlay cluttering the top corners).
  */
 @Composable
 fun FlippableTicketStage(
@@ -210,22 +186,20 @@ fun FlippableTicketStage(
     val flipRotation by animateFloatAsState(
         targetValue = if (isFlipped) 180f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 190f
+            dampingRatio = 0.8f,
+            stiffness = 200f
         ),
         label = "ticket_3d_stage_flip"
     )
-    // Subtle physical lift off the desk as the card turns over
+    // Subtle desk lift as the card turns over
     val liftScale by animateFloatAsState(
-        targetValue = if (flipRotation in 25f..155f) 0.94f else 1f,
-        animationSpec = tween(durationMillis = 220),
+        targetValue = if (flipRotation in 25f..155f) 0.95f else 1f,
+        animationSpec = tween(durationMillis = 200),
         label = "ticket_3d_lift"
     )
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp, end = 6.dp)
+        modifier = modifier.fillMaxWidth()
     ) {
         Box(
             modifier = Modifier
@@ -260,14 +234,14 @@ fun FlippableTicketStage(
             }
         }
 
-        // Signature Flip Medallion floating on the top-right ticket corner
-        SpecialFlipMedallion(
+        // Minimalist folded-paper corner curl tucked neatly at the bottom-right
+        TicketCornerPeelButton(
             isFlipped = isFlipped,
             onClick = onToggleFlip,
             testTag = flipButtonTestTag,
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 6.dp, y = (-14).dp)
+                .align(Alignment.BottomEnd)
+                .offset(x = (-2).dp, y = (-2).dp)
         )
     }
 }

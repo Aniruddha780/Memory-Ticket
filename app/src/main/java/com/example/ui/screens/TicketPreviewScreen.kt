@@ -30,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
@@ -63,13 +65,14 @@ import com.example.data.export.TicketExporter
 import com.example.model.ExportFormat
 import com.example.model.TicketDraft
 import com.example.ui.components.CapturableTicketContainer
+import com.example.ui.components.DoodlePadDialog
 import com.example.ui.components.FlippableTicketStage
+import com.example.ui.components.GiftEnvelopeRevealDialog
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.TearableVoiceStub
 import com.example.ui.components.TicketBackArtwork
 import com.example.ui.components.VintageOutlinedButton
 import com.example.ui.components.VintagePrimaryButton
-import com.example.ui.components.VoiceNoteCard
 import com.example.ui.components.captureViewToHighResBitmap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -82,13 +85,17 @@ fun TicketPreviewScreen(
     onEdit: () -> Unit,
     onToggleFavorite: () -> Unit,
     onUpdateBackSideNote: (String) -> Unit,
+    onUpdateDoodles: (String) -> Unit = {},
     onVoiceNoteAttached: (String, Long) -> Unit,
     onVoiceNoteRemoved: () -> Unit,
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     autoTearVoice: Boolean = false,
-    onAutoTearVoiceConsumed: () -> Unit = {}
+    onAutoTearVoiceConsumed: () -> Unit = {},
+    isSignedIn: Boolean = false,
+    onSignInWithGoogle: () -> Unit = {},
+    onShareGiftLink: (TicketDraft, (String?) -> Unit) -> Unit = { _, done -> done(null) }
 ) {
     BackHandler(onBack = onBack)
 
@@ -99,6 +106,8 @@ fun TicketPreviewScreen(
     var revealed by remember { mutableStateOf(false) }
     var isFlipped by remember { mutableStateOf(false) }
     var showBackNoteDialog by remember { mutableStateOf(false) }
+    var showDoodlePad by remember { mutableStateOf(false) }
+    var showGiftEnvelope by remember { mutableStateOf(false) }
     var backNoteDraft by remember(draft.id, draft.backSideNote) { mutableStateOf(draft.backSideNote) }
     val ticketRecoilY = remember { Animatable(0f) }
 
@@ -280,48 +289,94 @@ fun TicketPreviewScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                // Back-Side Note Control
-                Surface(
-                    modifier = Modifier
-                        .clickable {
-                            backNoteDraft = draft.backSideNote
-                            showBackNoteDialog = true
-                        }
-                        .testTag("preview_edit_back_note_button"),
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                // Back-Side Note, Ink Doodle & Gift Reveal Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        modifier = Modifier
+                            .clickable {
+                                backNoteDraft = draft.backSideNote
+                                showBackNoteDialog = true
+                            }
+                            .testTag("preview_edit_back_note_button"),
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.EditNote,
-                            contentDescription = "Edit back-side note",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (draft.backSideNote.isBlank()) "Add Back Note" else "Edit Back Note",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.EditNote,
+                                contentDescription = "Edit back-side note",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (draft.backSideNote.isBlank()) "Note" else "Edit Note",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clickable { showDoodlePad = true }
+                            .testTag("preview_draw_doodle_button"),
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Brush,
+                                contentDescription = "Draw ink doodle on back",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Doodle",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clickable { showGiftEnvelope = true }
+                            .testTag("preview_gift_reveal_button"),
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CardGiftcard,
+                                contentDescription = "Open gift envelope reveal",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Gift",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
-
-                Spacer(Modifier.height(16.dp))
-
-                // Animated Voice Memory Player / Recorder
-                VoiceNoteCard(
-                    voiceNotePath = draft.voiceNotePath,
-                    voiceNoteDurationMs = draft.voiceNoteDurationMs,
-                    onVoiceNoteAttached = onVoiceNoteAttached,
-                    onVoiceNoteRemoved = onVoiceNoteRemoved,
-                    onShowMessage = onShowMessage,
-                    compactEmptyPrompt = true
-                )
 
                 Spacer(Modifier.height(16.dp))
 
@@ -435,6 +490,29 @@ fun TicketPreviewScreen(
                         Text("Cancel")
                     }
                 }
+            )
+        }
+
+        if (showDoodlePad) {
+            DoodlePadDialog(
+                draft = draft,
+                onSave = { serialized ->
+                    onUpdateDoodles(serialized)
+                    isFlipped = true
+                    showDoodlePad = false
+                },
+                onDismiss = { showDoodlePad = false }
+            )
+        }
+
+        if (showGiftEnvelope) {
+            GiftEnvelopeRevealDialog(
+                draft = draft,
+                isSignedIn = isSignedIn,
+                onSignInWithGoogle = onSignInWithGoogle,
+                onShareGiftLink = onShareGiftLink,
+                onShowMessage = onShowMessage,
+                onDismiss = { showGiftEnvelope = false }
             )
         }
     }

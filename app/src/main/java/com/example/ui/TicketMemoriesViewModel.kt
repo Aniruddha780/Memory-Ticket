@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AlbumRepository
 import com.example.data.PhotoExifMetadata
 import com.example.data.PhotoMetadataExtractor
 import com.example.data.TicketRepository
@@ -13,11 +14,16 @@ import com.example.data.ai.PhotoAiResult
 import com.example.data.ai.PhotoAiState
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.UserPreferences
+import com.example.data.remote.GiftEnvelopeRepository
+import com.example.data.remote.SharedAlbumRepository
+import com.example.data.remote.SyncedAlbumRecord
 import com.example.data.remote.SyncedTicketRecord
 import com.example.data.remote.TicketSyncRepository
 import com.example.data.remote.UserProfileRepository
+import com.example.model.AlbumAccentInk
 import com.example.model.AppThemeMode
 import com.example.model.ExportFormat
+import com.example.model.ScrapbookAlbum
 import com.example.model.TicketDraft
 import com.example.model.TicketTemplateType
 import com.example.ui.security.MemoriesLockHelper
@@ -47,7 +53,10 @@ class TicketMemoriesViewModel(
     private val repository: TicketRepository,
     private val preferencesRepository: PreferencesRepository,
     private val userProfileRepository: UserProfileRepository,
+    private val albumRepository: AlbumRepository? = null,
     private val ticketSyncRepository: TicketSyncRepository? = null,
+    private val sharedAlbumRepository: SharedAlbumRepository? = null,
+    private val giftEnvelopeRepository: GiftEnvelopeRepository? = null,
     private val metadataExtractor: PhotoMetadataExtractor? = null,
     private val photoAiAnalyzer: PhotoAiAnalyzer = PhotoAiAnalyzer(),
     private val onWidgetRefresh: () -> Unit = {}
@@ -61,6 +70,28 @@ class TicketMemoriesViewModel(
     val syncState: StateFlow<TicketSyncState> = _syncState.asStateFlow()
 
     val savedTickets: StateFlow<List<TicketDraft>> = repository.tickets
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val archivedTickets: StateFlow<List<TicketDraft>> = repository.archivedTickets
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val recycledTickets: StateFlow<List<TicketDraft>> = repository.recycledTickets
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val albums: StateFlow<List<ScrapbookAlbum>> = (albumRepository?.albums
+        ?: kotlinx.coroutines.flow.flowOf(emptyList()))
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -117,6 +148,9 @@ class TicketMemoriesViewModel(
 
     init {
         viewModelScope.launch {
+            purgeExpiredRecycleBinInternal()
+        }
+        viewModelScope.launch {
             _authSession.collectLatest { session ->
                 val uid = session.userId
                 if (uid == null) {
@@ -152,6 +186,19 @@ class TicketMemoriesViewModel(
                 }
                 if (ticketSyncRepository != null) {
                     launch {
+                        ticketSyncRepository.observeAlbums(uid)
+                            .catch { error ->
+                                val firestoreError = generateSequence(error) { it.cause }
+                                    .filterIsInstance<FirebaseFirestoreException>()
+                                    .firstOrNull()
+                                if (firestoreError == null && error is CancellationException) throw error
+                                Log.w("AlbumSync", "Could not observe remote albums", firestoreError ?: error)
+                            }
+                            .collect { remoteAlbums ->
+                                mergeRemoteAlbums(remoteAlbums)
+                            }
+                    }
+                    launch {
                         ticketSyncRepository.observeTickets(uid)
                             .catch { error ->
                                 val firestoreError = generateSequence(error) { it.cause }
@@ -170,14 +217,38 @@ class TicketMemoriesViewModel(
         }
     }
 
+    private suspend fun mergeRemoteAlbums(remoteAlbums: List<SyncedAlbumRecord>) {
+        val repo = albumRepository ?: return
+        for (remote in remoteAlbums) {
+            val local = repo.getByRemoteId(remote.remoteId)
+            if (local == null) {
+                repo.saveAlbum(remote.toNewLocalAlbum())
+            } else if (remote.updatedAtMs > local.updatedAt + 1000L) {
+                repo.saveAlbum(
+                    local.copy(
+                        name = remote.name,
+                        subtitle = remote.subtitle,
+                        accentInk = remote.accentInk,
+                        iconKey = remote.iconKey,
+                        updatedAt = remote.updatedAtMs
+                    )
+                )
+            }
+        }
+    }
+
     private suspend fun mergeRemoteTickets(remoteTickets: List<SyncedTicketRecord>) {
         var changed = false
         for (remote in remoteTickets) {
+            val resolvedAlbumId = remote.albumRemoteId?.let { albumRepository?.getByRemoteId(it)?.id }
             val localByRemote = repository.getByRemoteId(remote.remoteId)
             val local = localByRemote ?: repository.getBySerialNumber(remote.serialNumber)
             if (local == null) {
-                repository.saveTicket(remote.toNewLocalDraft())
+                repository.saveTicket(remote.toNewLocalDraft(resolvedAlbumId = resolvedAlbumId))
                 changed = true
+            } else if (local.isInRecycleBin) {
+                // Keep soft-deleted tickets inside Recycle Bin until restored or expired
+                continue
             } else if (remote.updatedAtMs > local.updatedAt + 1000L || local.remoteId.isNullOrBlank()) {
                 val merged = local.copy(
                     templateType = remote.templateType,
@@ -201,7 +272,19 @@ class TicketMemoriesViewModel(
                     voiceNoteDurationMs = if (local.voiceNotePath != null) local.voiceNoteDurationMs else remote.voiceNoteDurationMs,
                     remoteId = remote.remoteId,
                     lastSyncedAt = System.currentTimeMillis(),
-                    updatedAt = maxOf(local.updatedAt, remote.updatedAtMs)
+                    updatedAt = maxOf(local.updatedAt, remote.updatedAtMs),
+                    albumId = resolvedAlbumId ?: local.albumId,
+                    isUpcomingEvent = remote.isUpcomingEvent,
+                    eventDateEpochMs = remote.eventDateEpochMs,
+                    photoFilter = remote.photoFilter,
+                    paperTexture = remote.paperTexture,
+                    edgeStyle = remote.edgeStyle,
+                    washiConfig = remote.washiConfig,
+                    moodTag = remote.moodTag,
+                    waxSeal = remote.waxSeal,
+                    waxEmblem = remote.waxEmblem,
+                    foilBorder = remote.foilBorder,
+                    doodlesSerialized = remote.doodlesSerialized
                 )
                 repository.saveTicket(merged)
                 changed = true
@@ -514,7 +597,8 @@ class TicketMemoriesViewModel(
         val syncRepo = ticketSyncRepository ?: return
         if (_authSession.value.userId == null) return
         viewModelScope.launch {
-            syncRepo.upsertTicket(ticket).onSuccess { remoteId ->
+            val albumRemoteId = ticket.albumId?.let { albumRepository?.getById(it)?.remoteId }
+            syncRepo.upsertTicket(ticket, albumRemoteId = albumRemoteId).onSuccess { remoteId ->
                 repository.markSynced(ticket.id, remoteId, System.currentTimeMillis())
                 if (_currentDraft.value.id == ticket.id) {
                     _currentDraft.value = _currentDraft.value.copy(
@@ -550,7 +634,19 @@ class TicketMemoriesViewModel(
             showBarcode == other.showBarcode &&
             showQrCode == other.showQrCode &&
             voiceNotePath == other.voiceNotePath &&
-            voiceNoteDurationMs == other.voiceNoteDurationMs
+            voiceNoteDurationMs == other.voiceNoteDurationMs &&
+            albumId == other.albumId &&
+            isUpcomingEvent == other.isUpcomingEvent &&
+            eventDateEpochMs == other.eventDateEpochMs &&
+            effectivePhotoFilter == other.effectivePhotoFilter &&
+            paperTexture == other.paperTexture &&
+            edgeStyle == other.edgeStyle &&
+            washiConfig == other.washiConfig &&
+            moodTag == other.moodTag &&
+            waxSeal == other.waxSeal &&
+            waxEmblem == other.waxEmblem &&
+            foilBorder == other.foilBorder &&
+            doodlesSerialized == other.doodlesSerialized
     }
 
     fun updateBackSideNote(note: String, persistImmediately: Boolean = false) {
@@ -632,7 +728,88 @@ class TicketMemoriesViewModel(
         }
     }
 
+    private suspend fun purgeExpiredRecycleBinInternal() {
+        val expired = repository.purgeExpiredRecycleBin()
+        if (_authSession.value.userId != null) {
+            expired.forEach { ticket ->
+                if (!ticket.remoteId.isNullOrBlank()) {
+                    ticketSyncRepository?.deleteTicket(ticket.remoteId)
+                }
+            }
+        }
+    }
+
+    fun purgeExpiredRecycleBin() {
+        viewModelScope.launch { purgeExpiredRecycleBinInternal() }
+    }
+
     fun deleteTicket(id: Long) {
+        viewModelScope.launch {
+            repository.moveToRecycleBin(id)
+            onWidgetRefresh()
+            if (_currentDraft.value.id == id) {
+                _editingOriginalDraft.value = null
+                _currentDraft.value = _currentDraft.value.copy(id = 0L, isFavorite = false)
+            }
+            _toastMessage.value = "Moved to Recycle Bin | Kept for 30 days in Profile → Recycle Bin."
+        }
+    }
+
+    fun deleteTicketsBatch(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { id ->
+                repository.moveToRecycleBin(id)
+                if (_currentDraft.value.id == id) {
+                    _editingOriginalDraft.value = null
+                    _currentDraft.value = _currentDraft.value.copy(id = 0L, isFavorite = false)
+                }
+            }
+            onWidgetRefresh()
+            _toastMessage.value = if (ids.size == 1) {
+                "Moved to Recycle Bin | Kept for 30 days in Profile → Recycle Bin."
+            } else {
+                "Moved to Recycle Bin | ${ids.size} tickets kept for 30 days in Profile → Recycle Bin."
+            }
+        }
+    }
+
+    fun archiveTickets(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { id ->
+                repository.setArchived(id, archived = true)
+            }
+            onWidgetRefresh()
+            _toastMessage.value = if (ids.size == 1) {
+                "Archived | Moved 1 ticket to Profile → Archived Tickets."
+            } else {
+                "Archived | Moved ${ids.size} tickets to Profile → Archived Tickets."
+            }
+        }
+    }
+
+    fun unarchiveTicket(id: Long) {
+        viewModelScope.launch {
+            repository.setArchived(id, archived = false)
+            onWidgetRefresh()
+            _toastMessage.value = "Unarchived | Ticket returned to your Memories rail."
+        }
+    }
+
+    fun restoreFromRecycleBin(id: Long) {
+        viewModelScope.launch {
+            repository.restoreTicket(id)
+            onWidgetRefresh()
+            val restored = repository.getTicket(id)
+            if (restored != null) {
+                pushTicketToCloudAsync(restored)
+            }
+            _toastMessage.value = "Ticket Restored | Returned to your saved Memories collection."
+        }
+    }
+
+    fun permanentlyDeleteTicket(id: Long) {
         viewModelScope.launch {
             val existing = repository.getTicket(id)
             repository.deleteTicket(id)
@@ -640,11 +817,21 @@ class TicketMemoriesViewModel(
             if (_authSession.value.userId != null && !existing?.remoteId.isNullOrBlank()) {
                 ticketSyncRepository?.deleteTicket(existing!!.remoteId!!)
             }
-            if (_currentDraft.value.id == id) {
-                _editingOriginalDraft.value = null
-                _currentDraft.value = _currentDraft.value.copy(id = 0L, isFavorite = false)
+            _toastMessage.value = "Deleted Forever | Ticket permanently removed."
+        }
+    }
+
+    fun emptyRecycleBin() {
+        viewModelScope.launch {
+            val removed = repository.emptyRecycleBin()
+            if (_authSession.value.userId != null) {
+                removed.forEach { ticket ->
+                    if (!ticket.remoteId.isNullOrBlank()) {
+                        ticketSyncRepository?.deleteTicket(ticket.remoteId)
+                    }
+                }
             }
-            _toastMessage.value = "Ticket Deleted | Removed from your saved Memories collection."
+            _toastMessage.value = "Recycle Bin Emptied | All deleted tickets were permanently removed."
         }
     }
 
@@ -742,6 +929,366 @@ class TicketMemoriesViewModel(
         preferencesRepository.markTermsAcceptedSync()
         _hasAcceptedTerms.value = true
         viewModelScope.launch { preferencesRepository.acceptTerms() }
+    }
+
+    fun saveAlbum(
+        name: String,
+        subtitle: String,
+        accent: AlbumAccentInk,
+        iconKey: String,
+        existingId: Long = 0L,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        val repo = albumRepository ?: return
+        viewModelScope.launch {
+            val existing = if (existingId != 0L) repo.getById(existingId) else null
+            val draftAlbum = (existing ?: ScrapbookAlbum(name = name)).copy(
+                name = name.trim(),
+                subtitle = subtitle.trim(),
+                accentInk = accent,
+                iconKey = iconKey,
+                updatedAt = System.currentTimeMillis()
+            )
+            val savedId = repo.saveAlbum(draftAlbum)
+            val saved = draftAlbum.copy(id = savedId)
+            if (_authSession.value.userId != null) {
+                ticketSyncRepository?.upsertAlbum(saved)?.onSuccess { remoteId ->
+                    repo.markSynced(savedId, remoteId)
+                }
+            }
+            _toastMessage.value = if (existingId != 0L) {
+                "Album Updated | Saved changes to \"${saved.name}\"."
+            } else {
+                "Album Created | Added \"${saved.name}\" to your Memories."
+            }
+            onSaved(savedId)
+        }
+    }
+
+    fun deleteAlbum(album: ScrapbookAlbum) {
+        val repo = albumRepository ?: return
+        viewModelScope.launch {
+            repository.clearAlbumFromTickets(album.id)
+            repo.deleteAlbum(album.id)
+            if (_currentDraft.value.albumId == album.id) {
+                _currentDraft.value = _currentDraft.value.copy(albumId = null)
+            }
+            if (_authSession.value.userId != null && !album.remoteId.isNullOrBlank()) {
+                ticketSyncRepository?.deleteAlbum(album.remoteId)
+            }
+            _toastMessage.value = "Album Removed | Tickets from \"${album.name}\" stayed safe in All Memories."
+        }
+    }
+
+    fun importTicketsToAlbum(ticketIds: Set<Long>, albumId: Long) {
+        if (ticketIds.isEmpty()) return
+        viewModelScope.launch {
+            val ticketsById = savedTickets.value.associateBy { it.id }
+            var count = 0
+            ticketIds.forEach { id ->
+                repository.updateAlbumId(id, albumId)
+                val existing = ticketsById[id]
+                if (existing != null) {
+                    val updated = existing.copy(albumId = albumId, updatedAt = System.currentTimeMillis())
+                    pushTicketToCloudAsync(updated)
+                }
+                if (_currentDraft.value.id == id) {
+                    _currentDraft.value = _currentDraft.value.copy(albumId = albumId)
+                }
+                count++
+            }
+            val albumName = albumRepository?.getById(albumId)?.name ?: "album"
+            _toastMessage.value = "Imported | Added $count ticket${if (count == 1) "" else "s"} to \"$albumName\"."
+        }
+    }
+
+    fun moveTicketsToAlbum(ticketIds: Set<Long>, albumId: Long?) {
+        if (ticketIds.isEmpty()) return
+        viewModelScope.launch {
+            val ticketsById = savedTickets.value.associateBy { it.id }
+            ticketIds.forEach { id ->
+                repository.updateAlbumId(id, albumId)
+                val existing = ticketsById[id]
+                if (existing != null) {
+                    pushTicketToCloudAsync(
+                        existing.copy(albumId = albumId, updatedAt = System.currentTimeMillis())
+                    )
+                }
+                if (_currentDraft.value.id == id) {
+                    _currentDraft.value = _currentDraft.value.copy(albumId = albumId)
+                }
+            }
+            val destination = albumId?.let { id -> albumRepository?.getById(id)?.name }
+            _toastMessage.value = if (destination != null) {
+                if (ticketIds.size == 1) {
+                    "Moved to Album | Added ticket to \"$destination\"."
+                } else {
+                    "Moved to Album | Added ${ticketIds.size} tickets to \"$destination\"."
+                }
+            } else {
+                if (ticketIds.size == 1) {
+                    "Removed from Album | Ticket kept in All Memories."
+                } else {
+                    "Removed from Album | ${ticketIds.size} tickets kept in All Memories."
+                }
+            }
+        }
+    }
+
+    fun duplicateTickets(ticketIds: Set<Long>) {
+        if (ticketIds.isEmpty()) return
+        viewModelScope.launch {
+            val ticketsById = savedTickets.value.associateBy { it.id }
+            val now = System.currentTimeMillis()
+            var count = 0
+            ticketIds.forEach { id ->
+                val original = ticketsById[id] ?: repository.getTicket(id) ?: return@forEach
+                val baseTitle = original.title.ifBlank { original.templateType.shortName }
+                val copyTitle = if (baseTitle.endsWith(" (Copy)")) baseTitle else "$baseTitle (Copy)"
+                val duplicate = original.copy(
+                    id = 0L,
+                    title = copyTitle,
+                    serialNumber = TicketDraft.generateSerial(original.templateType.serialPrefix),
+                    remoteId = null,
+                    lastSyncedAt = 0L,
+                    createdAt = now + count,
+                    updatedAt = now + count,
+                    deletedAtEpochMs = null,
+                    isArchived = false
+                )
+                val savedId = repository.saveTicket(duplicate)
+                pushTicketToCloudAsync(duplicate.copy(id = savedId))
+                count++
+            }
+            onWidgetRefresh()
+            if (count > 0) {
+                _toastMessage.value = if (count == 1) {
+                    "Duplicated | Created a copy of your ticket."
+                } else {
+                    "Duplicated | Created copies of $count tickets."
+                }
+            }
+        }
+    }
+
+    fun duplicateAlbum(album: ScrapbookAlbum) {
+        val repo = albumRepository ?: return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val baseName = album.name.trim()
+            val copyName = (if (baseName.endsWith(" (Copy)")) baseName else "$baseName (Copy)").take(40)
+            val copyAlbum = ScrapbookAlbum(
+                name = copyName,
+                subtitle = album.subtitle,
+                accentInk = album.accentInk,
+                iconKey = album.iconKey,
+                createdAt = now,
+                updatedAt = now
+            )
+            val savedId = repo.saveAlbum(copyAlbum)
+            val saved = copyAlbum.copy(id = savedId)
+            if (_authSession.value.userId != null) {
+                ticketSyncRepository?.upsertAlbum(saved)?.onSuccess { remoteId ->
+                    repo.markSynced(savedId, remoteId)
+                }
+            }
+            _toastMessage.value = "Album Duplicated | Created \"$copyName\"."
+        }
+    }
+
+    fun markEventCompleted(ticket: TicketDraft) {
+        viewModelScope.launch {
+            repository.markEventCompleted(ticket.id)
+            val updated = ticket.copy(isUpcomingEvent = false)
+            if (_currentDraft.value.id == ticket.id) {
+                _currentDraft.value = _currentDraft.value.copy(isUpcomingEvent = false)
+            }
+            onWidgetRefresh()
+            pushTicketToCloudAsync(updated)
+            _toastMessage.value = "Memory Sealed | \"${ticket.title}\" is now saved in your main timeline."
+        }
+    }
+
+    fun updateTicketDoodles(serializedDoodles: String, persistImmediately: Boolean = false) {
+        val current = _currentDraft.value
+        val updated = current.copy(doodlesSerialized = serializedDoodles)
+        _currentDraft.value = updated
+        if (persistImmediately && current.id != 0L) {
+            viewModelScope.launch {
+                repository.updateDoodles(current.id, serializedDoodles)
+                _editingOriginalDraft.value = updated
+                pushTicketToCloudAsync(updated)
+            }
+            _toastMessage.value = "Ink Doodle Saved | Added your hand-drawn notes to the ticket back."
+        }
+    }
+
+    fun cacheTicketCoordinates(ticketId: Long, lat: Double, lon: Double) {
+        if (ticketId <= 0L) return
+        viewModelScope.launch {
+            repository.updateCoordinates(ticketId, lat, lon)
+        }
+    }
+
+    fun publishSharedAlbum(
+        album: ScrapbookAlbum,
+        onResult: (ScrapbookAlbum?) -> Unit
+    ) {
+        val sharedRepo = sharedAlbumRepository
+        val localAlbumRepo = albumRepository
+        if (sharedRepo == null || localAlbumRepo == null) {
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            val albumTickets = repository.getAllTicketsOnce().filter { it.albumId == album.id && !it.isInRecycleBin }
+            val authorName = preferences.value.displayName.ifBlank { _authSession.value.displayName.ifBlank { "Friend" } }
+            val res = sharedRepo.publishAlbum(album, albumTickets, authorName)
+            res.onSuccess { (sharedId, inviteCode) ->
+                localAlbumRepo.updateSharedMeta(album.id, sharedId, inviteCode, isOwner = true, memberCount = album.memberCount.coerceAtLeast(1))
+                val updated = localAlbumRepo.getById(album.id)
+                _toastMessage.value = "Album Shared | Invite code $inviteCode is ready for friends."
+                onResult(updated)
+            }.onFailure { err ->
+                _toastMessage.value = "Share Failed | ${err.localizedMessage ?: "Please sign in and try again."}"
+                onResult(null)
+            }
+        }
+    }
+
+    fun joinSharedAlbumByCode(
+        code: String,
+        onResult: (ScrapbookAlbum?) -> Unit
+    ) {
+        val sharedRepo = sharedAlbumRepository
+        val localAlbumRepo = albumRepository
+        if (sharedRepo == null || localAlbumRepo == null) {
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            val res = sharedRepo.joinByCode(code)
+            res.onSuccess { joined ->
+                val existing = localAlbumRepo.getBySharedAlbumId(joined.sharedAlbumId)
+                val localAlbumId = if (existing != null) {
+                    localAlbumRepo.updateSharedMeta(
+                        id = existing.id,
+                        sharedAlbumId = joined.sharedAlbumId,
+                        inviteCode = joined.inviteCode,
+                        isOwner = joined.isOwner,
+                        memberCount = joined.memberCount
+                    )
+                    existing.id
+                } else {
+                    localAlbumRepo.saveAlbum(
+                        ScrapbookAlbum(
+                            name = joined.name,
+                            subtitle = joined.subtitle,
+                            accentInk = joined.accentInk,
+                            iconKey = joined.iconKey,
+                            sharedAlbumId = joined.sharedAlbumId,
+                            inviteCode = joined.inviteCode,
+                            isSharedOwner = joined.isOwner,
+                            memberCount = joined.memberCount
+                        )
+                    )
+                }
+                var imported = 0
+                joined.tickets.forEach { t ->
+                    val dup = repository.getBySerialNumber(t.serialNumber)
+                    if (dup == null) {
+                        repository.saveTicket(t.copy(albumId = localAlbumId))
+                        imported++
+                    }
+                }
+                onWidgetRefresh()
+                val album = localAlbumRepo.getById(localAlbumId)
+                _toastMessage.value = "Joined Album | \"${joined.name}\" synced ($imported new stub${if (imported == 1) "" else "s"})."
+                onResult(album)
+            }.onFailure { err ->
+                _toastMessage.value = "Join Failed | ${err.localizedMessage ?: "Could not find that invite code."}"
+                onResult(null)
+            }
+        }
+    }
+
+    fun updateSoundEffectsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateSoundEffectsEnabled(enabled) }
+    }
+
+    fun updateAnniversaryReminders(enabled: Boolean, hour: Int? = null, minute: Int? = null) {
+        viewModelScope.launch { preferencesRepository.updateAnniversaryReminders(enabled, hour, minute) }
+    }
+
+    fun publishGiftLink(
+        draft: TicketDraft,
+        onResult: (String?) -> Unit
+    ) {
+        val repo = giftEnvelopeRepository
+        if (repo == null) {
+            _toastMessage.value = "Share Unavailable | Gift link sharing isn't ready right now."
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            val senderName = preferences.value.displayName
+                .ifBlank { _authSession.value.displayName.ifBlank { "A Friend" } }
+            val result = repo.publishGift(draft, senderName)
+            result.onSuccess { giftId ->
+                onResult(GiftEnvelopeRepository.buildDeepLink(giftId))
+            }.onFailure { err ->
+                _toastMessage.value = "Could Not Create Link | ${err.localizedMessage ?: "Please sign in and try again."}"
+                onResult(null)
+            }
+        }
+    }
+
+    fun fetchGiftEnvelope(
+        giftId: String,
+        onResult: (Pair<String, TicketDraft>?) -> Unit
+    ) {
+        val repo = giftEnvelopeRepository
+        if (repo == null) {
+            _toastMessage.value = "Open Failed | Gift link couldn't be loaded right now."
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            val result = repo.fetchGift(giftId)
+            result.onSuccess { pair ->
+                onResult(pair)
+            }.onFailure { err ->
+                _toastMessage.value = "Gift Link Invalid | ${err.localizedMessage ?: "This gift envelope could not be found."}"
+                onResult(null)
+            }
+        }
+    }
+
+    fun saveReceivedGiftTicket(
+        draft: TicketDraft,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val cleanDraft = draft.copy(
+                    id = 0L,
+                    remoteId = null,
+                    lastSyncedAt = 0L,
+                    updatedAt = System.currentTimeMillis(),
+                    deletedAtEpochMs = null
+                )
+                val savedId = repository.saveTicket(cleanDraft)
+                val saved = cleanDraft.copy(id = savedId)
+                _currentDraft.value = saved
+                _editingOriginalDraft.value = saved
+                onWidgetRefresh()
+                pushTicketToCloudAsync(saved)
+                _toastMessage.value = "Gift Saved | Added \"${saved.title}\" to your Memories."
+                onSaved(savedId)
+            }.onFailure {
+                _toastMessage.value = "Save Failed | Could not save this gift ticket right now."
+            }
+        }
     }
 
     fun showToast(message: String) {

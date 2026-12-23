@@ -30,6 +30,8 @@ class MainActivity : FragmentActivity() {
     private val pendingOpenTicketId = mutableStateOf<Long?>(null)
     private val pendingPlayVoice = mutableStateOf(false)
     private val pendingWidgetAction = mutableStateOf<String?>(null)
+    private val pendingGiftId = mutableStateOf<String?>(null)
+    private val pendingChatInviteCode = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,13 +42,19 @@ class MainActivity : FragmentActivity() {
             val deepLinkTicketId by pendingOpenTicketId
             val shouldPlayVoice by pendingPlayVoice
             val widgetAction by pendingWidgetAction
+            val giftId by pendingGiftId
+            val chatInviteCode by pendingChatInviteCode
             AppRoot(
                 pendingOpenTicketId = deepLinkTicketId,
                 onClearPendingOpenTicketId = { pendingOpenTicketId.value = null },
                 pendingPlayVoice = shouldPlayVoice,
                 onClearPendingPlayVoice = { pendingPlayVoice.value = false },
                 pendingWidgetAction = widgetAction,
-                onClearPendingWidgetAction = { pendingWidgetAction.value = null }
+                onClearPendingWidgetAction = { pendingWidgetAction.value = null },
+                pendingGiftId = giftId,
+                onClearPendingGiftId = { pendingGiftId.value = null },
+                pendingChatInviteCode = chatInviteCode,
+                onClearPendingChatInviteCode = { pendingChatInviteCode.value = null }
             )
         }
     }
@@ -72,6 +80,28 @@ class MainActivity : FragmentActivity() {
             pendingWidgetAction.value = action
             intent.removeExtra(QuickActionsWidgetProvider.EXTRA_WIDGET_ACTION)
         }
+        val uri = intent?.data
+        if (uri != null &&
+            intent.action == Intent.ACTION_VIEW &&
+            uri.scheme.equals("ticketmemories", ignoreCase = true)
+        ) {
+            when {
+                uri.host.equals("gift", ignoreCase = true) -> {
+                    val rawGiftId = uri.pathSegments.firstOrNull()?.trim()
+                    if (!rawGiftId.isNullOrBlank()) {
+                        pendingGiftId.value = rawGiftId
+                        intent.data = null
+                    }
+                }
+                uri.host.equals("chat", ignoreCase = true) -> {
+                    val rawInviteCode = uri.pathSegments.firstOrNull()?.trim()
+                    if (!rawInviteCode.isNullOrBlank()) {
+                        pendingChatInviteCode.value = rawInviteCode
+                        intent.data = null
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -82,7 +112,11 @@ private fun AppRoot(
     pendingPlayVoice: Boolean,
     onClearPendingPlayVoice: () -> Unit,
     pendingWidgetAction: String?,
-    onClearPendingWidgetAction: () -> Unit
+    onClearPendingWidgetAction: () -> Unit,
+    pendingGiftId: String?,
+    onClearPendingGiftId: () -> Unit,
+    pendingChatInviteCode: String?,
+    onClearPendingChatInviteCode: () -> Unit
 ) {
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -172,6 +206,10 @@ private fun AppRoot(
         onClearPendingPlayVoice = onClearPendingPlayVoice,
         pendingWidgetAction = pendingWidgetAction,
         onClearPendingWidgetAction = onClearPendingWidgetAction,
+        pendingGiftId = pendingGiftId,
+        onClearPendingGiftId = onClearPendingGiftId,
+        pendingChatInviteCode = pendingChatInviteCode,
+        onClearPendingChatInviteCode = onClearPendingChatInviteCode,
         onClearAuthError = { authErrorMessage = null },
         onProfileOpened = { onAuthenticated ->
             launchGooglePopupForProfile(onAuthenticated)

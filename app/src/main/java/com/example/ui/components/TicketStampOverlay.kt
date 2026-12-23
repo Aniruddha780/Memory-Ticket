@@ -420,61 +420,47 @@ fun VintageStampGraphic(
 }
 
 /**
- * Interactive vintage stamp & ink decorator tray used inside TicketEditorScreen.
- * Every tap immediately updates the live ticket on the active side — AND switching between
- * Front and Back automatically flips the live ticket preview so every change is visible!
+ * Interactive vintage back-stamp & ink decorator tray used inside TicketEditorScreen.
+ * Every tap immediately updates the centered watermark stamp on the reverse side and
+ * notifies the editor to flip to the back so changes are visible right away.
  */
 @Composable
 fun StampDecoratorTray(
     stamps: List<TicketStampPlacement>,
-    selectedSide: TicketStampSide,
-    onSideChanged: (TicketStampSide) -> Unit,
     onUpdateStamps: (List<TicketStampPlacement>) -> Unit,
+    onStampEdited: () -> Unit = {},
     dateText: String = "",
     locationText: String = "",
     serialNumber: String = "",
     modifier: Modifier = Modifier
 ) {
-    val activeStamp = stamps.lastOrNull { it.side == selectedSide }
+    val activeStamp = stamps.lastOrNull { it.side == TicketStampSide.BACK }
     val activeInk = activeStamp?.ink ?: TicketStampInk.ESPRESSO
     val activeStrength = activeStamp?.strength ?: TicketStampStrength.CLASSIC
 
     fun replaceActiveStamp(newStamp: TicketStampPlacement?) {
-        val others = stamps.filterNot { it.side == selectedSide }
-        onUpdateStamps(if (newStamp != null) others + newStamp else others)
+        onUpdateStamps(if (newStamp != null) listOf(newStamp.copy(side = TicketStampSide.BACK)) else emptyList())
+        if (newStamp != null) onStampEdited()
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Row 1: Front / Back side switch (auto-flips live ticket!) + quick Rotate & Clear
+        // Row 1: Back stamp label + quick Rotate & Clear
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TicketStampSide.entries.forEach { side ->
-                    val isSelected = side == selectedSide
-                    Surface(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onSideChanged(side) }
-                            .testTag("stamp_side_${side.name.lowercase()}"),
-                        shape = RoundedCornerShape(50),
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
-                        )
-                    ) {
-                        Text(
-                            text = "${side.label} Stamp",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+            ) {
+                Text(
+                    text = "Back Watermark",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                )
             }
 
             if (activeStamp != null) {
@@ -546,10 +532,10 @@ fun StampDecoratorTray(
                                     TicketStampPlacement(
                                         type = type,
                                         ink = activeInk,
-                                        side = selectedSide,
+                                        side = TicketStampSide.BACK,
                                         slotIndex = 0,
                                         rotationDeg = activeStamp?.rotationDeg
-                                            ?: TicketStampPlacement.defaultRotationForSide(selectedSide),
+                                            ?: TicketStampPlacement.defaultRotationForSide(TicketStampSide.BACK),
                                         strengthLevel = activeStrength.ordinal
                                     )
                                 )
@@ -621,9 +607,9 @@ fun StampDecoratorTray(
                                 val target = activeStamp ?: TicketStampPlacement(
                                     type = TicketStampType.POSTMARK_CIRCLE,
                                     ink = ink,
-                                    side = selectedSide,
+                                    side = TicketStampSide.BACK,
                                     slotIndex = 0,
-                                    rotationDeg = TicketStampPlacement.defaultRotationForSide(selectedSide),
+                                    rotationDeg = TicketStampPlacement.defaultRotationForSide(TicketStampSide.BACK),
                                     strengthLevel = activeStrength.ordinal
                                 )
                                 replaceActiveStamp(target.copy(ink = ink))
@@ -658,9 +644,9 @@ fun StampDecoratorTray(
                             val target = activeStamp ?: TicketStampPlacement(
                                 type = TicketStampType.POSTMARK_CIRCLE,
                                 ink = activeInk,
-                                side = selectedSide,
+                                side = TicketStampSide.BACK,
                                 slotIndex = 0,
-                                rotationDeg = TicketStampPlacement.defaultRotationForSide(selectedSide),
+                                rotationDeg = TicketStampPlacement.defaultRotationForSide(TicketStampSide.BACK),
                                 strengthLevel = strength.ordinal
                             )
                             replaceActiveStamp(target.copy(strengthLevel = strength.ordinal))

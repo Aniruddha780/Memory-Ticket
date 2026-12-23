@@ -239,3 +239,58 @@ test("Unauthenticated and cross-user access to tickets subcollection is denied",
     )
   );
 });
+
+test("Chat join notifications allow sender create and recipient-only read, mark-read, and delete", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  const notifRefBob = bobDb.collection("appNotifications").doc("notif_join_1");
+  const validPayload = {
+    recipientUid: ALICE_UID,
+    senderUid: BOB_UID,
+    senderName: "Bob",
+    type: "CHAT_JOINED",
+    title: "Bob joined your chat",
+    body: "Bob has joined your chat from your invite link.",
+    conversationId: `${ALICE_UID}_${BOB_UID}`,
+    read: false,
+    createdAt: ts,
+  };
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("appNotifications").doc("notif_join_1").set(validPayload));
+
+  // Self-notification denied
+  await assertFails(
+    bobDb.collection("appNotifications").doc("notif_self").set({
+      ...validPayload,
+      recipientUid: BOB_UID,
+    })
+  );
+
+  // Spoofed senderUid denied
+  await assertFails(
+    bobDb.collection("appNotifications").doc("notif_spoof").set({
+      ...validPayload,
+      senderUid: ALICE_UID,
+    })
+  );
+
+  // Bob can create notification for Alice
+  await assertSucceeds(notifRefBob.set(validPayload));
+
+  // Bob (sender) cannot read or list Alice's notifications
+  await assertFails(bobDb.collection("appNotifications").doc("notif_join_1").get());
+  await assertFails(bobDb.collection("appNotifications").where("recipientUid", "==", ALICE_UID).get());
+
+  // Alice (recipient) can read, list her own, mark read, and delete
+  await assertSucceeds(aliceDb.collection("appNotifications").doc("notif_join_1").get());
+  await assertSucceeds(aliceDb.collection("appNotifications").where("recipientUid", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("appNotifications").doc("notif_join_1").update({ read: true }));
+  await assertFails(
+    aliceDb.collection("appNotifications").doc("notif_join_1").update({ title: "Tampered" })
+  );
+  await assertSucceeds(aliceDb.collection("appNotifications").doc("notif_join_1").delete());
+});

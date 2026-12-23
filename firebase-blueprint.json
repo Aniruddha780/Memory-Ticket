@@ -72,6 +72,77 @@
         "showQrCode", "isFavorite", "stampsSerialized", "hasVoiceNote",
         "voiceNoteDurationMs", "createdAt", "updatedAt"
       ]
+    },
+    "ChatProfile": {
+      "title": "ChatProfile",
+      "description": "Minimal searchable profile for inviting and messaging people in Inbox.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "searchKey": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "searchKey", "updatedAt"]
+    },
+    "ChatInvite": {
+      "title": "ChatInvite",
+      "description": "Shareable invite code link (ticketmemories://chat/{inviteCode}) to start a chat.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string" },
+        "creatorUid": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "creatorPhotoUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "creatorUid", "creatorName", "createdAt"]
+    },
+    "ChatConversation": {
+      "title": "ChatConversation",
+      "description": "1:1 conversation thread between two signed-in users.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "memberNames": { "type": "object" },
+        "memberPhotos": { "type": "object" },
+        "lastMessageText": { "type": "string" },
+        "lastSenderUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastMessageAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "memberNames", "memberPhotos", "lastMessageText", "lastSenderUid", "createdAt", "lastMessageAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "text", "memberUids", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Recipient-scoped in-app notification delivered when someone joins a chat invite link or sends a message.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "type": { "type": "string", "enum": ["CHAT_JOINED", "CHAT_MESSAGE"] },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "senderUid", "senderName", "type", "title", "body", "conversationId", "read", "createdAt"]
     }
   },
   "firestore": {
@@ -82,6 +153,26 @@
     "/users/{userId}/tickets/{ticketId}": {
       "schema": { "$ref": "#/entities/SyncedTicket" },
       "description": "Owner-only subcollection of synced ticket memories."
+    },
+    "/chatProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/ChatProfile" },
+      "description": "Minimal searchable directory profile for signed-in messaging."
+    },
+    "/chatInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/ChatInvite" },
+      "description": "Shareable invite link records for starting direct chats."
+    },
+    "/chatConversations/{convId}": {
+      "schema": { "$ref": "#/entities/ChatConversation" },
+      "description": "Member-only 1:1 conversations."
+    },
+    "/chatConversations/{convId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Member-only real-time messages within a conversation."
+    },
+    "/appNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Recipient-only notifications for chat invite joins and incoming messages."
     }
   }
 }

@@ -47,10 +47,13 @@ fun TicketPhotoFrame(
     onTransform: ((newScale: Float, newOffsetX: Float, newOffsetY: Float) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val filter = if (monochrome) {
-        ColorFilter.colorMatrix(MonochromeMatrix)
-    } else {
-        ColorFilter.colorMatrix(SubtleVintageWarmMatrix)
+    val providedFilter = LocalTicketPhotoFilter.current
+    val filter = when {
+        providedFilter != null && providedFilter != com.example.model.PhotoFilterStyle.ORIGINAL -> {
+            ColorFilter.colorMatrix(ColorMatrix(providedFilter.colorMatrixValues()))
+        }
+        monochrome -> ColorFilter.colorMatrix(MonochromeMatrix)
+        else -> ColorFilter.colorMatrix(SubtleVintageWarmMatrix)
     }
 
     val gestureMod = if (enablePanZoom && onTransform != null) {

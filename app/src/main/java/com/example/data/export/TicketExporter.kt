@@ -299,6 +299,120 @@ object TicketExporter {
         }
     }
 
+    /**
+     * Saves every selected ticket to the device Gallery as high-resolution PNG images.
+     * User-facing messages intentionally omit the format name.
+     */
+    suspend fun saveTicketsAsPngBatch(
+        context: Context,
+        tickets: List<TicketDraft>
+    ): ExportResult = withContext(Dispatchers.IO) {
+        if (tickets.isEmpty()) {
+            return@withContext ExportResult(
+                success = false,
+                displayMessage = "Nothing Selected | Long-press a ticket to select one or more memories."
+            )
+        }
+        runCatching {
+            val exportsDir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+            var savedCount = 0
+            tickets.forEach { ticket ->
+                val safeTitle = ticket.title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(28)
+                val safeSerial = ticket.serialNumber.lowercase().replace(Regex("[^a-z0-9]+"), "")
+                val fileName = "ticket_${if (safeTitle.isNotEmpty()) "${safeTitle}_" else ""}${safeSerial.ifEmpty { ticket.id.toString() }}.png"
+                val cacheFile = File(exportsDir, fileName)
+                val bitmap = renderPrintCardBitmap(
+                    context = context,
+                    draft = ticket,
+                    widthPx = 960,
+                    heightPx = 1360
+                )
+                writeFormattedFile(cacheFile, bitmap, ExportFormat.PNG)
+                bitmap.recycle()
+                saveToMediaStore(context, cacheFile, fileName, ExportFormat.PNG)
+                savedCount++
+            }
+            ExportResult(
+                success = true,
+                displayMessage = if (savedCount == 1) {
+                    "Ticket Downloaded | Saved 1 ticket to Gallery/Ticket Memories."
+                } else {
+                    "All Downloaded | Saved $savedCount tickets to Gallery/Ticket Memories."
+                }
+            )
+        }.getOrElse { err ->
+            ExportResult(
+                success = false,
+                displayMessage = "Download Failed | ${err.localizedMessage ?: "Please try again."}"
+            )
+        }
+    }
+
+    /**
+     * Renders selected tickets to cache and returns shareable FileProvider URIs for the system share sheet.
+     */
+    suspend fun prepareShareUris(
+        context: Context,
+        tickets: List<TicketDraft>
+    ): ArrayList<Uri> = withContext(Dispatchers.IO) {
+        val uris = ArrayList<Uri>(tickets.size)
+        val exportsDir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+        tickets.forEach { ticket ->
+            val safeTitle = ticket.title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(28)
+            val safeSerial = ticket.serialNumber.lowercase().replace(Regex("[^a-z0-9]+"), "")
+            val fileName = "share_${if (safeTitle.isNotEmpty()) "${safeTitle}_" else ""}${safeSerial.ifEmpty { ticket.id.toString() }}.png"
+            val cacheFile = File(exportsDir, fileName)
+            val bitmap = renderPrintCardBitmap(
+                context = context,
+                draft = ticket,
+                widthPx = 960,
+                heightPx = 1360
+            )
+            writeFormattedFile(cacheFile, bitmap, ExportFormat.PNG)
+            bitmap.recycle()
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                cacheFile
+            )
+            uris.add(uri)
+        }
+        uris
+    }
+
+    fun launchMultiShareSheet(
+        context: Context,
+        uris: ArrayList<Uri>,
+        tickets: List<TicketDraft>
+    ) {
+        if (uris.isEmpty()) return
+        if (uris.size == 1 && tickets.isNotEmpty()) {
+            launchShareSheet(
+                context = context,
+                uri = uris.first(),
+                mimeType = ExportFormat.PNG.mimeType,
+                title = tickets.first().title,
+                detailedText = buildShareText(tickets.first())
+            )
+            return
+        }
+        val summary = "Sharing ${uris.size} Ticket Memories"
+        val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = ExportFormat.PNG.mimeType
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_SUBJECT, summary)
+            putExtra(Intent.EXTRA_TEXT, tickets.joinToString("\n\n") { "🎟 ${it.title.ifBlank { it.templateType.displayName }} (${it.serialNumber})" })
+            val clip = ClipData.newRawUri("Ticket Memory", uris.first())
+            uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Share ticket memories").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
+    }
+
     private fun renderPrintCardBitmap(
         context: Context,
         draft: TicketDraft,

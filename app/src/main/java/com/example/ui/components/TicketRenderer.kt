@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -25,32 +28,68 @@ fun TicketArtwork(
     enablePhotoPanZoom: Boolean = false,
     onPhotoTransform: ((Float, Float, Float) -> Unit)? = null
 ) {
+    val edgeShape = ticketEdgeShape(draft.edgeStyle)
     Box(modifier = modifier.fillMaxWidth()) {
-        when (draft.templateType) {
-            TicketTemplateType.CINEMA -> CinemaTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.TRAVEL -> TravelTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.FRIENDSHIP -> FriendshipTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.LOVE -> LoveTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.CONCERT -> ConcertTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.PHOTO_BOOTH -> PhotoBoothTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.BIRTHDAY -> BirthdayTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.ADVENTURE -> AdventureTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.COUPLE -> CoupleTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.FESTIVAL -> FestivalTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.FIRST_MEETING -> FirstMeetingTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.POLAROID -> PolaroidTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.RETRO_TRAIN -> RetroTrainTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.EVERYDAY -> EverydayTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
-            TicketTemplateType.CUSTOM_BLANK -> CustomBlankTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+        CompositionLocalProvider(LocalTicketPhotoFilter provides draft.effectivePhotoFilter) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (edgeShape != null) Modifier.clip(edgeShape) else Modifier)
+            ) {
+                when (draft.templateType) {
+                    TicketTemplateType.CINEMA -> CinemaTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.TRAVEL -> TravelTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.FRIENDSHIP -> FriendshipTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.LOVE -> LoveTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.CONCERT -> ConcertTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.PHOTO_BOOTH -> PhotoBoothTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.BIRTHDAY -> BirthdayTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.ADVENTURE -> AdventureTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.COUPLE -> CoupleTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.FESTIVAL -> FestivalTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.FIRST_MEETING -> FirstMeetingTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.POLAROID -> PolaroidTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.RETRO_TRAIN -> RetroTrainTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.EVERYDAY -> EverydayTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                    TicketTemplateType.CUSTOM_BLANK -> CustomBlankTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
+                }
+                PaperTextureOverlay(
+                    texture = draft.paperTexture,
+                    modifier = Modifier.matchParentSize()
+                )
+                FoilBorderOverlay(
+                    style = draft.foilBorder,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
         }
-        if (draft.frontStamps.isNotEmpty()) {
-            TicketStampOverlay(
-                stamps = draft.frontStamps,
-                dateText = draft.dateText,
-                locationText = draft.location,
-                serialNumber = draft.serialNumber,
-                isBackSide = false,
-                modifier = Modifier.matchParentSize()
+        WashiAndStickerOverlay(
+            config = draft.washiConfig,
+            modifier = Modifier.matchParentSize()
+        )
+        if (draft.isUpcomingEvent && draft.eventDateEpochMs != null) {
+            CountdownCornerBadge(
+                draft = draft,
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
+        if (draft.moodTag != com.example.model.TicketMoodTag.NONE) {
+            MoodTagPill(
+                mood = draft.moodTag,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+            )
+        }
+        if (draft.waxSeal != com.example.model.WaxSealColor.NONE) {
+            WaxSealStamp(
+                color = draft.waxSeal,
+                emblem = draft.waxEmblem,
+                initialChar = draft.names.ifBlank { draft.title },
+                size = 42.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
             )
         }
     }

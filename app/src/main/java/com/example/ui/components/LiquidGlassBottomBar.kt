@@ -1,11 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,12 +38,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,16 +77,41 @@ data class GlassNavItem(
     val isCenterAction: Boolean = false
 )
 
+data class GlassSelectionMenuItem(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String,
+    val isDestructive: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit
+)
+
+data class GlassSelectionAction(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String,
+    val isDestructive: Boolean = false,
+    val enabled: Boolean = true,
+    val menuItems: List<GlassSelectionMenuItem> = emptyList(),
+    val onClick: () -> Unit
+)
+
 /**
  * Floating iOS-style Liquid Glass dynamic bottom navigation bar with rounded pill silhouette,
  * multi-layer optical specular refraction, dual-tone hairline rim, spring-sliding active liquid lens,
  * and glossy elevated center '+' action orb.
+ * When [selectionActions] is non-empty, swaps the original tabs out for those action icons inside
+ * the exact same pill.
  */
 @Composable
 fun LiquidGlassBottomBar(
     items: List<GlassNavItem>,
     currentRoute: String,
     onSelectRoute: (String) -> Unit,
+    selectionActions: List<GlassSelectionAction>? = null,
+    applyNavBarPadding: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.3f
@@ -166,7 +199,7 @@ fun LiquidGlassBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .then(if (applyNavBarPadding) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -222,7 +255,9 @@ fun LiquidGlassBottomBar(
                 )
             }
 
-            // Spring-animated sliding liquid glass capsule behind active tab
+            val inSelectionMode = !selectionActions.isNullOrEmpty()
+
+            // Spring-animated sliding liquid glass capsule behind active tab (hidden during selection mode)
             val lensOffsetX by animateDpAsState(
                 targetValue = horizontalInset + slotWidth * selectedIndex,
                 animationSpec = spring(
@@ -232,7 +267,7 @@ fun LiquidGlassBottomBar(
                 label = "liquid_lens_x"
             )
             val lensAlpha by animateFloatAsState(
-                targetValue = if (showSlidingLens) 1f else 0f,
+                targetValue = if (showSlidingLens && !inSelectionMode) 1f else 0f,
                 animationSpec = tween(durationMillis = 180),
                 label = "liquid_lens_alpha"
             )
@@ -280,33 +315,161 @@ fun LiquidGlassBottomBar(
                 }
             }
 
-            // Tab & center orb row
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = horizontalInset),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEach { item ->
-                    val selected = currentRoute == item.route
-                    if (item.isCenterAction) {
-                        CenterGlassAddOrb(
-                            selected = selected,
-                            isDark = isDark,
-                            testTag = item.testTag,
-                            onClick = { onSelectRoute(item.route) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        GlassNavTabSlot(
-                            item = item,
-                            selected = selected,
-                            isDark = isDark,
-                            onClick = { onSelectRoute(item.route) },
-                            modifier = Modifier.weight(1f)
-                        )
+            // Crossfade between normal navigation tabs and multi-select action icons inside the same pill
+            AnimatedContent(
+                targetState = inSelectionMode,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                label = "bottom_bar_content_mode",
+                modifier = Modifier.fillMaxSize()
+            ) { selecting ->
+                if (selecting && !selectionActions.isNullOrEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = horizontalInset),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        selectionActions.forEach { action ->
+                            GlassSelectionActionSlot(
+                                action = action,
+                                isDark = isDark,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = horizontalInset),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items.forEach { item ->
+                            val selected = currentRoute == item.route
+                            if (item.isCenterAction) {
+                                CenterGlassAddOrb(
+                                    selected = selected,
+                                    isDark = isDark,
+                                    testTag = item.testTag,
+                                    onClick = { onSelectRoute(item.route) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                GlassNavTabSlot(
+                                    item = item,
+                                    selected = selected,
+                                    isDark = isDark,
+                                    onClick = { onSelectRoute(item.route) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassSelectionActionSlot(
+    action: GlassSelectionAction,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "selection_action_scale"
+    )
+    val baseTint = when {
+        !action.enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        action.isDestructive -> MaterialTheme.colorScheme.error
+        isDark -> Color(0xFFFFEFE0)
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier.fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(28.dp))
+                .testTag(action.testTag)
+                .clickable(
+                    enabled = action.enabled,
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(
+                        bounded = true,
+                        color = baseTint.copy(alpha = 0.16f)
+                    ),
+                    onClick = {
+                        if (action.menuItems.isNotEmpty()) {
+                            menuExpanded = true
+                        } else {
+                            action.onClick()
+                        }
+                    }
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = action.icon,
+                contentDescription = action.label,
+                tint = baseTint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = action.label,
+                fontFamily = DmSansFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 0.1.sp,
+                color = baseTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (action.menuItems.isNotEmpty()) {
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                action.menuItems.forEach { item ->
+                    val itemTint = when {
+                        !item.enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                        item.isDestructive -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                    DropdownMenuItem(
+                        text = { Text(item.label, color = itemTint) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = itemTint
+                            )
+                        },
+                        enabled = item.enabled,
+                        onClick = {
+                            menuExpanded = false
+                            item.onClick()
+                        },
+                        modifier = Modifier.testTag(item.testTag)
+                    )
                 }
             }
         }
