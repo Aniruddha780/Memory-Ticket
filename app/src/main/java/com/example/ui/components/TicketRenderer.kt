@@ -43,6 +43,16 @@ fun TicketArtwork(
             TicketTemplateType.EVERYDAY -> EverydayTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
             TicketTemplateType.CUSTOM_BLANK -> CustomBlankTicketLayout(draft, enablePhotoPanZoom, onPhotoTransform)
         }
+        if (draft.frontStamps.isNotEmpty()) {
+            TicketStampOverlay(
+                stamps = draft.frontStamps,
+                dateText = draft.dateText,
+                locationText = draft.location,
+                serialNumber = draft.serialNumber,
+                isBackSide = false,
+                modifier = Modifier.matchParentSize()
+            )
+        }
     }
 }
 

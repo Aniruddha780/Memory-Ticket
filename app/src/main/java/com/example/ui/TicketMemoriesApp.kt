@@ -119,9 +119,18 @@ import com.example.data.LocalTicketRepository
 import com.example.data.PhotoMetadataExtractor
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.TicketDatabase
+import com.example.data.remote.TicketSyncRepository
 import com.example.data.remote.UserProfileRepository
 import com.example.model.AppThemeMode
+import com.example.ui.components.MemoriesLockGate
 import com.example.ui.theme.TicketMemoriesTheme
+import com.example.widget.QuickActionsWidgetProvider
+import com.example.widget.QuickActionsWidgetUpdater
+import com.example.widget.TicketWidgetUpdater
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -154,6 +163,12 @@ fun TicketMemoriesApp(
     userPhotoUrl: String?,
     isAuthInProgress: Boolean,
     authErrorMessage: String?,
+    pendingOpenTicketId: Long? = null,
+    onClearPendingOpenTicketId: () -> Unit = {},
+    pendingPlayVoice: Boolean = false,
+    onClearPendingPlayVoice: () -> Unit = {},
+    pendingWidgetAction: String? = null,
+    onClearPendingWidgetAction: () -> Unit = {},
     onClearAuthError: () -> Unit,
     onProfileOpened: (onAuthenticated: () -> Unit) -> Unit,
     onSignInWithGoogle: () -> Unit,
@@ -174,7 +189,12 @@ fun TicketMemoriesApp(
                     ),
                     preferencesRepository = PreferencesRepository(app),
                     userProfileRepository = UserProfileRepository(db),
-                    metadataExtractor = PhotoMetadataExtractor(app)
+                    ticketSyncRepository = TicketSyncRepository(db),
+                    metadataExtractor = PhotoMetadataExtractor(app),
+                    onWidgetRefresh = {
+                        TicketWidgetUpdater.refreshAll(app)
+                        QuickActionsWidgetUpdater.refreshAll(app)
+                    }
                 )
             }
         }
@@ -202,8 +222,49 @@ fun TicketMemoriesApp(
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val photoAiState by viewModel.photoAiState.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isMemoriesLockActive = preferences.memoriesLockEnabled && preferences.hasMemoriesPin
+    var isMemoriesUnlocked by rememberSaveable { mutableStateOf(false) }
+    var deferredDeepLinkTicketId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var autoStartScanner by rememberSaveable { mutableStateOf(false) }
+    var autoTearVoiceForPreview by rememberSaveable { mutableStateOf(false) }
+
+    // Automatically re-lock Memories when app goes to background
+    DisposableEffect(lifecycleOwner, isMemoriesLockActive) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && isMemoriesLockActive) {
+                isMemoriesUnlocked = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Handle Home Screen widget deep-link taps
+    LaunchedEffect(pendingOpenTicketId, pendingPlayVoice, savedTickets, isMemoriesLockActive, isMemoriesUnlocked) {
+        val targetId = pendingOpenTicketId ?: return@LaunchedEffect
+        val ticket = savedTickets.firstOrNull { it.id == targetId } ?: return@LaunchedEffect
+        onClearPendingOpenTicketId()
+        if (pendingPlayVoice) {
+            autoTearVoiceForPreview = true
+            onClearPendingPlayVoice()
+        }
+        if (isMemoriesLockActive && !isMemoriesUnlocked) {
+            deferredDeepLinkTicketId = targetId
+            navController.navigate(TicketRoutes.MEMORIES) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+            }
+        } else {
+            viewModel.editExistingTicket(ticket)
+            navController.navigate(TicketRoutes.PREVIEW) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     // Zero-permission native Android Photo Picker (JPG, PNG, WEBP)
     val galleryPicker = rememberLauncherForActivityResult(
@@ -362,6 +423,38 @@ fun TicketMemoriesApp(
         }
     }
 
+    // Handle Quick Actions Home Screen widget taps
+    LaunchedEffect(pendingWidgetAction, hasAcceptedTerms) {
+        val action = pendingWidgetAction ?: return@LaunchedEffect
+        if (!hasAcceptedTerms) return@LaunchedEffect
+        onClearPendingWidgetAction()
+        when (action) {
+            QuickActionsWidgetProvider.ACTION_CAMERA -> {
+                delay(180L)
+                launchDeviceCamera(editorSlot = null)
+            }
+            QuickActionsWidgetProvider.ACTION_UPLOAD -> {
+                delay(180L)
+                galleryPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }
+            QuickActionsWidgetProvider.ACTION_MEMORIES -> {
+                navController.navigate(TicketRoutes.MEMORIES) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                }
+            }
+            QuickActionsWidgetProvider.ACTION_SCAN -> {
+                autoStartScanner = true
+                navController.navigate(TicketRoutes.MEMORIES) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     var hasDismissedFirstSaveWarning by rememberSaveable { mutableStateOf(false) }
     var showLocalStorageWarning by remember { mutableStateOf(false) }
     var pendingSaveOnSuccess by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -517,20 +610,44 @@ fun TicketMemoriesApp(
                     }
 
                     composable(TicketRoutes.MEMORIES) {
-                        MemoriesScreen(
-                            tickets = savedTickets,
-                            onCreateFirst = { launchDeviceCamera(editorSlot = null) },
-                            onPreviewTicket = { ticket ->
-                                viewModel.editExistingTicket(ticket)
-                                navController.navigate(TicketRoutes.PREVIEW)
-                            },
-                            onEditTicket = { ticket ->
-                                viewModel.editExistingTicket(ticket)
-                                navController.navigate(TicketRoutes.EDITOR)
-                            },
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onDeleteTicket = viewModel::deleteTicket
-                        )
+                        if (isMemoriesLockActive && !isMemoriesUnlocked) {
+                            MemoriesLockGate(
+                                useBiometrics = preferences.memoriesUseBiometrics,
+                                pinSalt = preferences.memoriesPinSalt,
+                                pinHash = preferences.memoriesPinHash,
+                                onUnlocked = {
+                                    isMemoriesUnlocked = true
+                                    val pendingId = deferredDeepLinkTicketId
+                                    if (pendingId != null) {
+                                        deferredDeepLinkTicketId = null
+                                        savedTickets.firstOrNull { it.id == pendingId }?.let { ticket ->
+                                            viewModel.editExistingTicket(ticket)
+                                            navController.navigate(TicketRoutes.PREVIEW) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        } else {
+                            MemoriesScreen(
+                                tickets = savedTickets,
+                                autoStartScan = autoStartScanner,
+                                onAutoStartScanConsumed = { autoStartScanner = false },
+                                onCreateFirst = { launchDeviceCamera(editorSlot = null) },
+                                onPreviewTicket = { ticket ->
+                                    viewModel.editExistingTicket(ticket)
+                                    navController.navigate(TicketRoutes.PREVIEW)
+                                },
+                                onEditTicket = { ticket ->
+                                    viewModel.editExistingTicket(ticket)
+                                    navController.navigate(TicketRoutes.EDITOR)
+                                },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onDeleteTicket = viewModel::deleteTicket,
+                                onShowMessage = viewModel::showToast
+                            )
+                        }
                     }
 
                     composable(TicketRoutes.EXPLORE) {
@@ -564,11 +681,21 @@ fun TicketMemoriesApp(
                                 isAuthInProgress = isAuthInProgress,
                                 savedCount = savedTickets.size,
                                 favoriteCount = savedTickets.count { it.isFavorite },
+                                syncState = syncState,
+                                onSyncNow = viewModel::syncNow,
                                 onUpdateDisplayName = viewModel::updateDisplayName,
                                 onUpdateKeepLocalOnly = viewModel::updateKeepLocalOnly,
                                 onUpdateStripMetadata = viewModel::updateStripMetadata,
+                                onSetMemoriesPin = { pin ->
+                                    viewModel.setMemoriesPin(pin)
+                                    isMemoriesUnlocked = true
+                                },
+                                onUpdateMemoriesLockEnabled = viewModel::updateMemoriesLockEnabled,
+                                onUpdateMemoriesUseBiometrics = viewModel::updateMemoriesUseBiometrics,
+                                onClearMemoriesLock = viewModel::clearMemoriesLock,
                                 onClearAllMemories = viewModel::clearAllTickets,
                                 onSignInWithGoogle = onSignInWithGoogle,
+                                onShowMessage = viewModel::showToast,
                                 onSignOut = {
                                     onSignOut()
                                     navController.navigate(TicketRoutes.HOME) {
@@ -682,6 +809,9 @@ fun TicketMemoriesApp(
                                 }
                             },
                             onToggleFavorite = { viewModel.toggleFavorite(currentDraft) },
+                            onUpdateBackSideNote = { note ->
+                                viewModel.updateBackSideNote(note, persistImmediately = currentDraft.id != 0L)
+                            },
                             onVoiceNoteAttached = { path, durationMs ->
                                 viewModel.attachVoiceNote(path, durationMs, persistImmediately = currentDraft.id != 0L)
                             },
@@ -689,7 +819,9 @@ fun TicketMemoriesApp(
                                 viewModel.removeVoiceNote(persistImmediately = currentDraft.id != 0L)
                             },
                             onShowMessage = viewModel::showToast,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            autoTearVoice = autoTearVoiceForPreview,
+                            onAutoTearVoiceConsumed = { autoTearVoiceForPreview = false }
                         )
                     }
                 }

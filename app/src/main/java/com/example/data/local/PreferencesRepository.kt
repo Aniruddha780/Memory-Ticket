@@ -18,8 +18,14 @@ data class UserPreferences(
     val defaultExportFormat: ExportFormat = ExportFormat.PNG,
     val keepLocalOnly: Boolean = true,
     val stripMetadataOnExport: Boolean = true,
-    val hasAcceptedTerms: Boolean = false
-)
+    val hasAcceptedTerms: Boolean = false,
+    val memoriesLockEnabled: Boolean = false,
+    val memoriesUseBiometrics: Boolean = true,
+    val memoriesPinSalt: String = "",
+    val memoriesPinHash: String = ""
+) {
+    val hasMemoriesPin: Boolean get() = memoriesPinSalt.isNotBlank() && memoriesPinHash.isNotBlank()
+}
 
 class PreferencesRepository(private val context: Context) {
     private object Keys {
@@ -29,6 +35,10 @@ class PreferencesRepository(private val context: Context) {
         val KEEP_LOCAL_ONLY = booleanPreferencesKey("keep_local_only")
         val STRIP_METADATA = booleanPreferencesKey("strip_metadata")
         val HAS_ACCEPTED_TERMS = booleanPreferencesKey("has_accepted_terms")
+        val MEMORIES_LOCK_ENABLED = booleanPreferencesKey("memories_lock_enabled")
+        val MEMORIES_USE_BIOMETRICS = booleanPreferencesKey("memories_use_biometrics")
+        val MEMORIES_PIN_SALT = stringPreferencesKey("memories_pin_salt")
+        val MEMORIES_PIN_HASH = stringPreferencesKey("memories_pin_hash")
     }
 
     private val onboardingPrefs by lazy {
@@ -70,7 +80,11 @@ class PreferencesRepository(private val context: Context) {
             defaultExportFormat = ExportFormat.entries.firstOrNull { it.name == formatStr } ?: ExportFormat.PNG,
             keepLocalOnly = prefs[Keys.KEEP_LOCAL_ONLY] ?: true,
             stripMetadataOnExport = prefs[Keys.STRIP_METADATA] ?: true,
-            hasAcceptedTerms = acceptedFromDataStore || onboardingPrefs.getBoolean(KEY_TERMS_ACCEPTED, false)
+            hasAcceptedTerms = acceptedFromDataStore || onboardingPrefs.getBoolean(KEY_TERMS_ACCEPTED, false),
+            memoriesLockEnabled = prefs[Keys.MEMORIES_LOCK_ENABLED] ?: false,
+            memoriesUseBiometrics = prefs[Keys.MEMORIES_USE_BIOMETRICS] ?: true,
+            memoriesPinSalt = prefs[Keys.MEMORIES_PIN_SALT] ?: "",
+            memoriesPinHash = prefs[Keys.MEMORIES_PIN_HASH] ?: ""
         )
     }
 
@@ -97,6 +111,32 @@ class PreferencesRepository(private val context: Context) {
     suspend fun acceptTerms() {
         markTermsAcceptedSync()
         context.dataStore.edit { it[Keys.HAS_ACCEPTED_TERMS] = true }
+    }
+
+    suspend fun updateMemoriesLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MEMORIES_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun updateMemoriesUseBiometrics(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MEMORIES_USE_BIOMETRICS] = enabled }
+    }
+
+    suspend fun setMemoriesPin(salt: String, hash: String, enableLock: Boolean = true) {
+        context.dataStore.edit {
+            it[Keys.MEMORIES_PIN_SALT] = salt
+            it[Keys.MEMORIES_PIN_HASH] = hash
+            if (enableLock) {
+                it[Keys.MEMORIES_LOCK_ENABLED] = true
+            }
+        }
+    }
+
+    suspend fun clearMemoriesLock() {
+        context.dataStore.edit {
+            it[Keys.MEMORIES_LOCK_ENABLED] = false
+            it[Keys.MEMORIES_PIN_SALT] = ""
+            it[Keys.MEMORIES_PIN_HASH] = ""
+        }
     }
 
     companion object {

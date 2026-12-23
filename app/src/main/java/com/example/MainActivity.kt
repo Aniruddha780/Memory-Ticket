@@ -1,7 +1,7 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.TicketMemoriesApp
 import com.example.ui.ai.configureAppCheck
@@ -20,22 +21,69 @@ import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.performSignOut
 import com.example.ui.auth.showCompactGooglePopup
+import com.example.widget.FavoriteTicketWidgetProvider
+import com.example.widget.QuickActionsWidgetProvider
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val pendingOpenTicketId = mutableStateOf<Long?>(null)
+    private val pendingPlayVoice = mutableStateOf(false)
+    private val pendingWidgetAction = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
+        readWidgetExtras(intent)
         enableEdgeToEdge()
         setContent {
-            AppRoot()
+            val deepLinkTicketId by pendingOpenTicketId
+            val shouldPlayVoice by pendingPlayVoice
+            val widgetAction by pendingWidgetAction
+            AppRoot(
+                pendingOpenTicketId = deepLinkTicketId,
+                onClearPendingOpenTicketId = { pendingOpenTicketId.value = null },
+                pendingPlayVoice = shouldPlayVoice,
+                onClearPendingPlayVoice = { pendingPlayVoice.value = false },
+                pendingWidgetAction = widgetAction,
+                onClearPendingWidgetAction = { pendingWidgetAction.value = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readWidgetExtras(intent)
+    }
+
+    private fun readWidgetExtras(intent: Intent?) {
+        val ticketId = intent?.getLongExtra(FavoriteTicketWidgetProvider.EXTRA_OPEN_TICKET_ID, -1L) ?: -1L
+        if (ticketId > 0L) {
+            pendingOpenTicketId.value = ticketId
+            intent?.removeExtra(FavoriteTicketWidgetProvider.EXTRA_OPEN_TICKET_ID)
+        }
+        if (intent?.getBooleanExtra(FavoriteTicketWidgetProvider.EXTRA_PLAY_VOICE, false) == true) {
+            pendingPlayVoice.value = true
+            intent.removeExtra(FavoriteTicketWidgetProvider.EXTRA_PLAY_VOICE)
+        }
+        val action = intent?.getStringExtra(QuickActionsWidgetProvider.EXTRA_WIDGET_ACTION)
+        if (!action.isNullOrBlank()) {
+            pendingWidgetAction.value = action
+            intent.removeExtra(QuickActionsWidgetProvider.EXTRA_WIDGET_ACTION)
         }
     }
 }
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(
+    pendingOpenTicketId: Long?,
+    onClearPendingOpenTicketId: () -> Unit,
+    pendingPlayVoice: Boolean,
+    onClearPendingPlayVoice: () -> Unit,
+    pendingWidgetAction: String?,
+    onClearPendingWidgetAction: () -> Unit
+) {
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val context = LocalContext.current
@@ -118,6 +166,12 @@ private fun AppRoot() {
         userPhotoUrl = user?.photoUrl?.toString(),
         isAuthInProgress = isAuthInProgress,
         authErrorMessage = authErrorMessage,
+        pendingOpenTicketId = pendingOpenTicketId,
+        onClearPendingOpenTicketId = onClearPendingOpenTicketId,
+        pendingPlayVoice = pendingPlayVoice,
+        onClearPendingPlayVoice = onClearPendingPlayVoice,
+        pendingWidgetAction = pendingWidgetAction,
+        onClearPendingWidgetAction = onClearPendingWidgetAction,
         onClearAuthError = { authErrorMessage = null },
         onProfileOpened = { onAuthenticated ->
             launchGooglePopupForProfile(onAuthenticated)

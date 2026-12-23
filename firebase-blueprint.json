@@ -35,12 +35,53 @@
         }
       },
       "required": ["userId", "displayName", "themeMode", "defaultExportFormat", "createdAt", "updatedAt"]
+    },
+    "SyncedTicket": {
+      "title": "SyncedTicket",
+      "description": "Cloud-synced structured ticket record (excludes device-local photo and voice file paths).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "templateType": { "type": "string" },
+        "title": { "type": "string" },
+        "names": { "type": "string" },
+        "location": { "type": "string" },
+        "extraDetail": { "type": "string" },
+        "dateText": { "type": "string" },
+        "timeText": { "type": "string" },
+        "message": { "type": "string" },
+        "backSideNote": { "type": "string" },
+        "serialNumber": { "type": "string" },
+        "fontStyle": { "type": "string" },
+        "textAlign": { "type": "string" },
+        "colorTheme": { "type": "string" },
+        "monochrome": { "type": "boolean" },
+        "showBarcode": { "type": "boolean" },
+        "showQrCode": { "type": "boolean" },
+        "isFavorite": { "type": "boolean" },
+        "stampsSerialized": { "type": "string" },
+        "hasVoiceNote": { "type": "boolean" },
+        "voiceNoteDurationMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "templateType", "title", "names", "location", "extraDetail",
+        "dateText", "timeText", "message", "backSideNote", "serialNumber",
+        "fontStyle", "textAlign", "colorTheme", "monochrome", "showBarcode",
+        "showQrCode", "isFavorite", "stampsSerialized", "hasVoiceNote",
+        "voiceNoteDurationMs", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Owner-only user profile document storing synced preferences."
+    },
+    "/users/{userId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SyncedTicket" },
+      "description": "Owner-only subcollection of synced ticket memories."
     }
   }
 }

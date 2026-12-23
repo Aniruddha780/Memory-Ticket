@@ -23,13 +23,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -55,12 +61,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.example.data.local.UserPreferences
+import com.example.ui.TicketSyncState
 import com.example.ui.components.DashedLineHorizontal
 import com.example.ui.components.PaperGrainOverlay
+import com.example.ui.security.MemoriesLockHelper
+import com.example.widget.QuickActionsWidgetUpdater
+import com.example.widget.TicketWidgetUpdater
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun ProfileScreen(
@@ -71,16 +87,29 @@ fun ProfileScreen(
     isAuthInProgress: Boolean,
     savedCount: Int,
     favoriteCount: Int,
+    syncState: TicketSyncState,
+    onSyncNow: () -> Unit,
     onUpdateDisplayName: (String) -> Unit,
     onUpdateKeepLocalOnly: (Boolean) -> Unit,
     onUpdateStripMetadata: (Boolean) -> Unit,
+    onSetMemoriesPin: (String) -> Unit,
+    onUpdateMemoriesLockEnabled: (Boolean) -> Unit,
+    onUpdateMemoriesUseBiometrics: (Boolean) -> Unit,
+    onClearMemoriesLock: () -> Unit,
     onClearAllMemories: () -> Unit,
     onSignInWithGoogle: () -> Unit,
     onSignOut: () -> Unit,
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val biometricsSupported = remember(context) { MemoriesLockHelper.canUseBiometrics(context) }
     var showNameDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinConfirm by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
     var draftName by remember(preferences.displayName) { mutableStateOf(preferences.displayName) }
 
     Box(
@@ -225,6 +254,290 @@ fun ProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Cloud Ticket Sync Status & Manual Sync
+            if (isSignedIn) {
+                item {
+                    SettingsGroupCard(title = "Cloud Ticket Sync") {
+                        val isSyncing = syncState is TicketSyncState.Syncing
+                        val subtitle = when (syncState) {
+                            is TicketSyncState.Syncing -> "Syncing your tickets to your Google account…"
+                            is TicketSyncState.Synced -> {
+                                val timeStr = remember(syncState.lastSyncedAt) {
+                                    SimpleDateFormat("MMM dd, h:mm a", Locale.US).format(Date(syncState.lastSyncedAt))
+                                }
+                                "${syncState.count} ticket${if (syncState.count == 1) "" else "s"} backed up · $timeStr"
+                            }
+                            is TicketSyncState.Error -> syncState.message
+                            is TicketSyncState.Idle -> "Back up titles, notes, stamps, and ticket metadata."
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (syncState is TicketSyncState.Synced) Icons.Outlined.CloudDone else Icons.Outlined.CloudSync,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Google Account Backup", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(enabled = !isSyncing, onClick = onSyncNow)
+                                    .testTag("profile_sync_now_button"),
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Sync,
+                                            contentDescription = "Sync now",
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isSyncing) "Syncing" else "Sync Now",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Privacy Lock (Memories Tab)
+            item {
+                SettingsGroupCard(title = "Privacy Lock") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Lock Memories tab", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (preferences.hasMemoriesPin) {
+                                    "Require PIN${if (preferences.memoriesUseBiometrics && biometricsSupported) " or fingerprint" else ""} to open saved tickets."
+                                } else {
+                                    "Set a 4-digit PIN to protect your saved tickets."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.memoriesLockEnabled && preferences.hasMemoriesPin,
+                            onCheckedChange = { checked ->
+                                if (checked && !preferences.hasMemoriesPin) {
+                                    pinInput = ""
+                                    pinConfirm = ""
+                                    pinError = null
+                                    showPinDialog = true
+                                } else {
+                                    onUpdateMemoriesLockEnabled(checked)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("profile_memories_lock_switch")
+                        )
+                    }
+
+                    if (biometricsSupported && preferences.hasMemoriesPin) {
+                        DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Fingerprint,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Fingerprint / Face unlock", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Use device biometrics before falling back to PIN.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = preferences.memoriesUseBiometrics,
+                                onCheckedChange = onUpdateMemoriesUseBiometrics,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+
+                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                pinInput = ""
+                                pinConfirm = ""
+                                pinError = null
+                                showPinDialog = true
+                            },
+                            modifier = Modifier.testTag("profile_set_pin_button")
+                        ) {
+                            Text(if (preferences.hasMemoriesPin) "Change PIN" else "Set 4-Digit PIN")
+                        }
+                        if (preferences.hasMemoriesPin) {
+                            TextButton(onClick = onClearMemoriesLock) {
+                                Text("Remove Lock", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Home Screen Widgets Card
+            item {
+                SettingsGroupCard(title = "Home Screen Widgets") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Vintage Ticket Widget", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Notched kraft ticket stub with next-ticket & voice icon actions.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    val pinned = TicketWidgetUpdater.requestPin(context)
+                                    if (pinned) {
+                                        onShowMessage("Widget Ready | Confirm on your home screen to place your Vintage Ticket widget.")
+                                    } else {
+                                        onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick Ticket Memories.")
+                                    }
+                                }
+                                .testTag("profile_add_widget_button"),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Text(
+                                text = "Add",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+
+                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Quick Icon Strip Widget", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Perforated vintage strip with Camera, Upload, Memories & Scan icons.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    val pinned = QuickActionsWidgetUpdater.requestPin(context)
+                                    if (pinned) {
+                                        onShowMessage("Widget Ready | Confirm on your home screen to place the icon strip.")
+                                    } else {
+                                        onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick Quick Actions.")
+                                    }
+                                }
+                                .testTag("profile_add_quick_actions_widget_button"),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Text(
+                                text = "Add",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
                         }
                     }
                 }
@@ -483,6 +796,70 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text(if (preferences.hasMemoriesPin) "Change 4-Digit PIN" else "Set 4-Digit PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { v ->
+                            pinInput = v.filter { it.isDigit() }.take(4)
+                            pinError = null
+                        },
+                        label = { Text("Enter 4-digit PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_pin_input")
+                    )
+                    OutlinedTextField(
+                        value = pinConfirm,
+                        onValueChange = { v ->
+                            pinConfirm = v.filter { it.isDigit() }.take(4)
+                            pinError = null
+                        },
+                        label = { Text("Confirm 4-digit PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_pin_confirm_input")
+                    )
+                    if (pinError != null) {
+                        Text(
+                            text = pinError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when {
+                            pinInput.length != 4 -> pinError = "Enter exactly 4 digits."
+                            pinInput != pinConfirm -> pinError = "PINs do not match."
+                            else -> {
+                                onSetMemoriesPin(pinInput)
+                                showPinDialog = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("profile_pin_save_button")
+                ) { Text("Save PIN") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
             }
         )
     }

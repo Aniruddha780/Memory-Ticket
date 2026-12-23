@@ -15,8 +15,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,10 +59,15 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.PhotoAiState
@@ -65,12 +75,17 @@ import com.example.model.TicketAlign
 import com.example.model.TicketColorTheme
 import com.example.model.TicketDraft
 import com.example.model.TicketFontStyle
-import com.example.model.TicketTemplateType
+import com.example.model.TicketStampSide
 import com.example.ui.components.DashedLineHorizontal
+import com.example.ui.components.FlippableTicketStage
+import com.example.ui.components.StampDecoratorTray
+import com.example.ui.components.TearableVoiceStub
 import com.example.ui.components.TicketArtwork
+import com.example.ui.components.TicketBackArtwork
 import com.example.ui.components.VintageOutlinedButton
 import com.example.ui.components.VintagePrimaryButton
 import com.example.ui.components.VoiceNoteCard
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +125,9 @@ fun TicketEditorScreen(
     }
 
     val isMultiPhotoTemplate = draft.templateType.maxPhotos > 1
+    var isTicketFlipped by remember { mutableStateOf(false) }
+    val editorScope = rememberCoroutineScope()
+    val ticketRecoilY = remember { Animatable(0f) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -147,23 +165,65 @@ fun TicketEditorScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Live Ticket Preview directly on the free page
+            // Live Flippable Ticket Preview with signature corner Flip Medallion
             item {
-                TicketArtwork(
-                    draft = draft,
-                    enablePhotoPanZoom = true,
-                    onPhotoTransform = { scale, ox, oy ->
-                        onUpdateDraft {
-                            it.copy(
-                                photoScale = scale,
-                                photoOffsetX = ox,
-                                photoOffsetY = oy
+                FlippableTicketStage(
+                    isFlipped = isTicketFlipped,
+                    onToggleFlip = { isTicketFlipped = !isTicketFlipped },
+                    flipButtonTestTag = "editor_flip_button",
+                    frontContent = {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            TicketArtwork(
+                                draft = draft,
+                                enablePhotoPanZoom = true,
+                                onPhotoTransform = { scale, ox, oy ->
+                                    onUpdateDraft {
+                                        it.copy(
+                                            photoScale = scale,
+                                            photoOffsetX = ox,
+                                            photoOffsetY = oy
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .graphicsLayer {
+                                        translationY = ticketRecoilY.value
+                                    }
                             )
+                            val voicePath = draft.voiceNotePath
+                            if (!voicePath.isNullOrBlank()) {
+                                TearableVoiceStub(
+                                    voiceNotePath = voicePath,
+                                    voiceNoteDurationMs = draft.voiceNoteDurationMs,
+                                    colorTheme = draft.colorTheme,
+                                    onShowMessage = onShowMessage,
+                                    onTicketRecoil = {
+                                        editorScope.launch {
+                                            ticketRecoilY.animateTo(-16f, tween(90))
+                                            ticketRecoilY.animateTo(
+                                                0f,
+                                                spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMedium
+                                                )
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.offset(y = (-6).dp)
+                                )
+                            }
                         }
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                    backContent = {
+                        TicketBackArtwork(
+                            draft = draft,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        )
+                    }
                 )
             }
 
@@ -386,6 +446,20 @@ fun TicketEditorScreen(
                         .testTag("editor_message_input")
                 )
                 Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = draft.backSideNote,
+                    onValueChange = { v -> onUpdateDraft { it.copy(backSideNote = v) } },
+                    label = { Text("Back-side journal note") },
+                    placeholder = { Text("Private story, quotes, or inside jokes on the reverse side") },
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_back_note_input")
+                )
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = draft.serialNumber,
@@ -411,6 +485,25 @@ fun TicketEditorScreen(
                         )
                     }
                 }
+            }
+
+            item { DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant) }
+
+            // Vintage Stamps & Ink Marks
+            item {
+                SectionLabel("Vintage Stamps & Ink")
+                Spacer(Modifier.height(8.dp))
+                StampDecoratorTray(
+                    stamps = draft.stamps,
+                    selectedSide = if (isTicketFlipped) TicketStampSide.BACK else TicketStampSide.FRONT,
+                    onSideChanged = { side -> isTicketFlipped = (side == TicketStampSide.BACK) },
+                    onUpdateStamps = { updated ->
+                        onUpdateDraft { it.copy(stamps = updated) }
+                    },
+                    dateText = draft.dateText,
+                    locationText = draft.location,
+                    serialNumber = draft.serialNumber
+                )
             }
 
             item { DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant) }

@@ -14,4 +14,10 @@
     <string name="empty_memories_subtitle">Capture a photo or pick a vintage style to begin your personal keepsake box.</string>
     <string name="action_create_first">Create Your First Ticket</string>
     <string name="msg_ticket_saved">One more memory, forever saved.</string>
+    <string name="widget_favorite_label">Favorite Ticket</string>
+    <string name="widget_favorite_description">Keep your favorite memory ticket on your home screen.</string>
+    <string name="widget_quick_actions_label">Quick Actions</string>
+    <string name="widget_quick_actions_description">Take photos, upload, open memories, or scan ticket codes fast.</string>
+    <string name="widget_empty_title">No favorite ticket yet</string>
+    <string name="widget_empty_subtitle">Tap to open Ticket Memories</string>
 </resources>

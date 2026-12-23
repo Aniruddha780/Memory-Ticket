@@ -6,6 +6,7 @@ import com.example.model.TicketAlign
 import com.example.model.TicketColorTheme
 import com.example.model.TicketDraft
 import com.example.model.TicketFontStyle
+import com.example.model.TicketStampPlacement
 import com.example.model.TicketTemplateType
 
 @Entity(tableName = "tickets")
@@ -33,6 +34,10 @@ data class TicketEntity(
     val isFavorite: Boolean,
     val voiceNotePath: String? = null,
     val voiceNoteDurationMs: Long = 0L,
+    val backSideNote: String = "",
+    val stampsSerialized: String = "",
+    val remoteId: String? = null,
+    val lastSyncedAt: Long = 0L,
     val createdAt: Long,
     val updatedAt: Long
 ) {
@@ -60,6 +65,10 @@ data class TicketEntity(
         isFavorite = isFavorite,
         voiceNotePath = voiceNotePath,
         voiceNoteDurationMs = voiceNoteDurationMs,
+        backSideNote = backSideNote,
+        stamps = TicketStampPlacement.deserializeList(stampsSerialized),
+        remoteId = remoteId,
+        lastSyncedAt = lastSyncedAt,
         createdAt = createdAt,
         updatedAt = updatedAt
     )
@@ -91,6 +100,10 @@ data class TicketEntity(
             isFavorite = draft.isFavorite,
             voiceNotePath = draft.voiceNotePath,
             voiceNoteDurationMs = draft.voiceNoteDurationMs,
+            backSideNote = draft.backSideNote,
+            stampsSerialized = TicketStampPlacement.serializeList(draft.stamps),
+            remoteId = draft.remoteId,
+            lastSyncedAt = draft.lastSyncedAt,
             createdAt = draft.createdAt,
             updatedAt = draft.updatedAt
         )

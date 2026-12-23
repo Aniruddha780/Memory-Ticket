@@ -397,6 +397,124 @@ enum class TicketTemplateType(
     }
 }
 
+enum class TicketStampType(
+    val label: String,
+    val badgeText: String,
+    val subText: String = "",
+    val isSeal: Boolean = false
+) {
+    POSTMARK_CIRCLE("Postmark", "G.P.O.", "ARCHIVE"),
+    OVAL_OFFICE("Oval Seal", "CERTIFIED", "EDITION"),
+    SCALLOPED("Heritage", "VERIFIED", "CLASSIC"),
+    AIR_MAIL("Air Mail", "VIA AIR MAIL", "PAR AVION"),
+    POSTAGE_STAMP("Postage", "KEEPSAKE", "25¢"),
+    DESPATCHED("Despatched", "DESPATCHED", "OFFICIAL"),
+    REGISTERED("Registered", "REGISTERED", "NO. 07"),
+    WAX_HEART("Wax Seal", "♥", "", isSeal = true);
+
+    companion object {
+        /** Maps legacy saved names smoothly to the upgraded vintage styles. */
+        fun fromName(name: String): TicketStampType =
+            entries.firstOrNull { it.name == name } ?: when (name) {
+                "VISITED", "DATE_MARK" -> POSTMARK_CIRCLE
+                "FAVOURITE" -> SCALLOPED
+                "ADMIT_ONE" -> POSTAGE_STAMP
+                "SPECIAL" -> OVAL_OFFICE
+                "VIP" -> REGISTERED
+                "MEMORIES" -> DESPATCHED
+                else -> POSTMARK_CIRCLE
+            }
+    }
+}
+
+enum class TicketStampInk(val label: String, val color: Color) {
+    ESPRESSO("Sepia Ink", Color(0xFF3E2D22)),
+    TERRACOTTA("Post Red", Color(0xFFA83E31)),
+    INDIGO("Air Blue", Color(0xFF2D436D)),
+    FOREST("Pine Ink", Color(0xFF34523E)),
+    BURGUNDY("Wax Wine", Color(0xFF6F2B34)),
+    SLATE("Charcoal", Color(0xFF3A3A3A))
+}
+
+enum class TicketStampSide(val label: String) {
+    FRONT("Front"),
+    BACK("Back")
+}
+
+enum class TicketStampStrength(val label: String, val frontAlpha: Float, val backAlpha: Float) {
+    LIGHT("Faint", 0.18f, 0.20f),
+    CLASSIC("Classic", 0.30f, 0.32f),
+    BOLD("Bold", 0.48f, 0.46f);
+
+    companion object {
+        fun fromLevel(level: Int): TicketStampStrength = when (level) {
+            0 -> LIGHT
+            2 -> BOLD
+            else -> CLASSIC
+        }
+    }
+}
+
+data class TicketStampPlacement(
+    val type: TicketStampType,
+    val ink: TicketStampInk = TicketStampInk.ESPRESSO,
+    val side: TicketStampSide = TicketStampSide.FRONT,
+    val slotIndex: Int = 0,
+    val rotationDeg: Float = -10f,
+    val strengthLevel: Int = 1
+) {
+    val strength: TicketStampStrength get() = TicketStampStrength.fromLevel(strengthLevel)
+
+    companion object {
+        private const val ITEM_SEP = ";"
+        private const val FIELD_SEP = ":"
+
+        fun serializeList(stamps: List<TicketStampPlacement>): String =
+            stamps.joinToString(ITEM_SEP) { stamp ->
+                listOf(
+                    stamp.type.name,
+                    stamp.ink.name,
+                    stamp.side.name,
+                    stamp.slotIndex.toString(),
+                    stamp.rotationDeg.toString(),
+                    stamp.strengthLevel.coerceIn(0, 2).toString()
+                ).joinToString(FIELD_SEP)
+            }
+
+        fun deserializeList(raw: String): List<TicketStampPlacement> {
+            if (raw.isBlank()) return emptyList()
+            return raw.split(ITEM_SEP).mapNotNull { entry ->
+                val parts = entry.split(FIELD_SEP)
+                if (parts.size < 3) return@mapNotNull null
+                val type = TicketStampType.fromName(parts[0])
+                val ink = TicketStampInk.entries.firstOrNull { it.name == parts[1] } ?: TicketStampInk.ESPRESSO
+                val side = TicketStampSide.entries.firstOrNull { it.name == parts[2] } ?: TicketStampSide.FRONT
+                val slot = parts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, 3) ?: 0
+                val rot = parts.getOrNull(4)?.toFloatOrNull() ?: defaultRotationForSide(side)
+                val strength = parts.getOrNull(5)?.toIntOrNull()?.coerceIn(0, 2) ?: 1
+                TicketStampPlacement(
+                    type = type,
+                    ink = ink,
+                    side = side,
+                    slotIndex = slot,
+                    rotationDeg = rot,
+                    strengthLevel = strength
+                )
+            }
+        }
+
+        fun defaultRotationForSide(side: TicketStampSide): Float =
+            if (side == TicketStampSide.FRONT) -10f else -6f
+
+        fun defaultRotationForSlot(slotIndex: Int): Float = when (slotIndex % 4) {
+            0 -> -10f
+            1 -> 8f
+            2 -> -6f
+            else -> 11f
+        }
+    }
+}
+
 data class TicketDraft(
     val id: Long = 0L,
     val templateType: TicketTemplateType = TicketTemplateType.CINEMA,
@@ -421,11 +539,17 @@ data class TicketDraft(
     val isFavorite: Boolean = false,
     val voiceNotePath: String? = null,
     val voiceNoteDurationMs: Long = 0L,
+    val backSideNote: String = "",
+    val stamps: List<TicketStampPlacement> = emptyList(),
+    val remoteId: String? = null,
+    val lastSyncedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val primaryPhotoPath: String? get() = photoPaths.firstOrNull()
     val hasVoiceNote: Boolean get() = !voiceNotePath.isNullOrBlank()
+    val frontStamps: List<TicketStampPlacement> get() = stamps.filter { it.side == TicketStampSide.FRONT }
+    val backStamps: List<TicketStampPlacement> get() = stamps.filter { it.side == TicketStampSide.BACK }
 
     /** Unique 6-digit ticket code encoded in the barcode (falls back to alphanumeric serial). */
     val uniqueCode: String

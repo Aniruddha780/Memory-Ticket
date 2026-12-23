@@ -165,3 +165,77 @@ test("Owner cannot mutate immutable createdAt or userId", async () => {
     })
   );
 });
+
+function validTicket(userId, overrides = {}) {
+  const ts = new Date(Date.now() - 3000);
+  return {
+    userId,
+    templateType: "CINEMA",
+    title: "Midnight Screening",
+    names: "Grand Bijou",
+    location: "Screen 04",
+    extraDetail: "ROW D · SEAT 08",
+    dateText: "Dec 22, 2026",
+    timeText: "08:30 PM",
+    message: "Great night out",
+    backSideNote: "Popcorn spilled twice.",
+    serialNumber: "CIN-123456",
+    fontStyle: "SERIF",
+    textAlign: "CENTER",
+    colorTheme: "SLATE_CINEMA",
+    monochrome: false,
+    showBarcode: true,
+    showQrCode: false,
+    isFavorite: true,
+    stampsSerialized: "VISITED:TERRACOTTA:FRONT:0:-11.0",
+    hasVoiceNote: false,
+    voiceNoteDurationMs: 0,
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+test("Owner can create, read, list, update, and delete own synced tickets", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ref = aliceDb.collection("users").doc(ALICE_UID).collection("tickets").doc("t_cin_123456");
+  const initial = validTicket(ALICE_UID);
+
+  await assertSucceeds(ref.set(initial));
+  await assertSucceeds(ref.get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("tickets").get());
+  await assertSucceeds(
+    ref.set({
+      ...initial,
+      backSideNote: "Updated journal note.",
+      isFavorite: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(ref.delete());
+});
+
+test("Unauthenticated and cross-user access to tickets subcollection is denied", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("users").doc(BOB_UID).collection("tickets").doc("t_bob_1").set(validTicket(BOB_UID));
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("users").doc(BOB_UID).collection("tickets").doc("t_bob_1").get());
+  await assertFails(unauthDb.collection("users").doc(BOB_UID).collection("tickets").get());
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("tickets").doc("t_bob_1").get());
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("tickets").get());
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("tickets").doc("t_bob_1").delete());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("tickets").doc("t_bad").set(
+      validTicket(ALICE_UID, { photoPath: "/local/path.jpg" })
+    )
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("tickets").doc("t_bad_theme").set(
+      validTicket(ALICE_UID, { colorTheme: "NEON_INVALID" })
+    )
+  );
+});

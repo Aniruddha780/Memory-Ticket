@@ -23,9 +23,15 @@ import java.util.UUID
 interface TicketRepository {
     val tickets: Flow<List<TicketDraft>>
     suspend fun getTicket(id: Long): TicketDraft?
+    suspend fun getAllTicketsOnce(): List<TicketDraft>
+    suspend fun getFavoriteOrLatest(): TicketDraft?
+    suspend fun getByRemoteId(remoteId: String): TicketDraft?
+    suspend fun getBySerialNumber(serialNumber: String): TicketDraft?
     suspend fun saveTicket(draft: TicketDraft): Long
     suspend fun setFavorite(id: Long, favorite: Boolean)
     suspend fun updateVoiceNote(id: Long, path: String?, durationMs: Long)
+    suspend fun updateBackSideNote(id: Long, note: String)
+    suspend fun markSynced(id: Long, remoteId: String, syncedAt: Long)
     suspend fun deleteVoiceNoteFile(path: String?)
     suspend fun deleteTicket(id: Long)
     suspend fun clearAll()
@@ -50,6 +56,18 @@ class LocalTicketRepository(
     override suspend fun getTicket(id: Long): TicketDraft? =
         dao.getById(id)?.toDomain()
 
+    override suspend fun getAllTicketsOnce(): List<TicketDraft> =
+        dao.getAllOnce().map { it.toDomain() }
+
+    override suspend fun getFavoriteOrLatest(): TicketDraft? =
+        dao.getFavoriteOrLatest()?.toDomain()
+
+    override suspend fun getByRemoteId(remoteId: String): TicketDraft? =
+        dao.getByRemoteId(remoteId)?.toDomain()
+
+    override suspend fun getBySerialNumber(serialNumber: String): TicketDraft? =
+        dao.getBySerialNumber(serialNumber)?.toDomain()
+
     override suspend fun saveTicket(draft: TicketDraft): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val persistedPaths = draft.photoPaths.mapNotNull { path ->
@@ -73,6 +91,14 @@ class LocalTicketRepository(
 
     override suspend fun updateVoiceNote(id: Long, path: String?, durationMs: Long) {
         dao.updateVoiceNote(id, path, durationMs, System.currentTimeMillis())
+    }
+
+    override suspend fun updateBackSideNote(id: Long, note: String) {
+        dao.updateBackSideNote(id, note, System.currentTimeMillis())
+    }
+
+    override suspend fun markSynced(id: Long, remoteId: String, syncedAt: Long) {
+        dao.markSynced(id, remoteId, syncedAt)
     }
 
     override suspend fun deleteVoiceNoteFile(path: String?) {

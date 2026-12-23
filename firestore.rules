@@ -35,6 +35,42 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidTicket(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.templateType is string && data.templateType.size() >= 1 && data.templateType.size() <= 40 &&
+             data.title is string && data.title.size() <= 120 &&
+             data.names is string && data.names.size() <= 120 &&
+             data.location is string && data.location.size() <= 160 &&
+             data.extraDetail is string && data.extraDetail.size() <= 120 &&
+             data.dateText is string && data.dateText.size() <= 60 &&
+             data.timeText is string && data.timeText.size() <= 40 &&
+             data.message is string && data.message.size() <= 1000 &&
+             data.backSideNote is string && data.backSideNote.size() <= 2000 &&
+             data.serialNumber is string && data.serialNumber.size() >= 1 && data.serialNumber.size() <= 60 &&
+             data.fontStyle in ['SERIF', 'HANDWRITTEN', 'MONO', 'SANS'] &&
+             data.textAlign in ['START', 'CENTER', 'END'] &&
+             data.colorTheme in ['CREAM_CLASSIC', 'WARM_KRAFT', 'ROSE_PARCHMENT', 'SAGE_LINEN', 'INK_ESPRESSO', 'SLATE_CINEMA'] &&
+             data.monochrome is bool &&
+             data.showBarcode is bool &&
+             data.showQrCode is bool &&
+             data.isFavorite is bool &&
+             data.stampsSerialized is string && data.stampsSerialized.size() <= 1200 &&
+             data.hasVoiceNote is bool &&
+             data.voiceNoteDurationMs is int && data.voiceNoteDurationMs >= 0 && data.voiceNoteDurationMs <= 3600000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function ticketKeys() {
+      return [
+        'userId', 'templateType', 'title', 'names', 'location', 'extraDetail',
+        'dateText', 'timeText', 'message', 'backSideNote', 'serialNumber',
+        'fontStyle', 'textAlign', 'colorTheme', 'monochrome', 'showBarcode',
+        'showQrCode', 'isFavorite', 'stampsSerialized', 'hasVoiceNote',
+        'voiceNoteDurationMs', 'createdAt', 'updatedAt'
+      ];
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -54,6 +90,29 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'themeMode', 'defaultExportFormat', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /tickets/{ticketId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(ticketId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(ticketKeys()) &&
+                         incoming().keys().hasOnly(ticketKeys()) &&
+                         isValidTicket(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(ticketId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().keys().hasAll(ticketKeys()) &&
+                         incoming().keys().hasOnly(ticketKeys()) &&
+                         isValidTicket(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ticketId);
+      }
     }
   }
 }

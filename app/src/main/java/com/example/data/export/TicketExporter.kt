@@ -206,4 +206,227 @@ object TicketExporter {
             sourceFile.copyTo(File(appDir, fileName), overwrite = true)
         }
     }
+
+    /**
+     * Generates a paginated A4 print-sheet PDF (595 x 842 pts) arranging multiple tickets
+     * per page in either 2x2 (4/page) or 2x3 (6/page) grid with dashed scissor cut guides.
+     */
+    suspend fun exportPrintSheetPdf(
+        context: Context,
+        tickets: List<TicketDraft>,
+        rowsPerPage: Int
+    ): ExportResult = withContext(Dispatchers.IO) {
+        if (tickets.isEmpty()) {
+            return@withContext ExportResult(
+                success = false,
+                displayMessage = "Nothing Selected | Choose at least one saved ticket to create a print sheet."
+            )
+        }
+        val columns = 2
+        val safeRows = if (rowsPerPage >= 3) 3 else 2
+        val perPage = columns * safeRows
+        val pageWidth = 595
+        val pageHeight = 842
+        val outerMargin = 28f
+        val gap = 14f
+        val cellWidth = (pageWidth - outerMargin * 2 - gap * (columns - 1)) / columns
+        val cellHeight = (pageHeight - outerMargin * 2 - gap * (safeRows - 1)) / safeRows
+
+        val fileName = "ticket_sheet_${columns}x${safeRows}_${System.currentTimeMillis()}.pdf"
+        runCatching {
+            val exportsDir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+            val cacheFile = File(exportsDir, fileName)
+            val doc = PdfDocument()
+            val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#9C8B7A")
+                style = Paint.Style.STROKE
+                strokeWidth = 0.8f
+                pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 4f), 0f)
+            }
+            val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+            val pages = tickets.chunked(perPage)
+            pages.forEachIndexed { pageIndex, pageTickets ->
+                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
+                val page = doc.startPage(pageInfo)
+                val canvas = page.canvas
+                canvas.drawColor(Color.parseColor("#FAF8F5"))
+
+                pageTickets.forEachIndexed { idx, ticket ->
+                    val col = idx % columns
+                    val row = idx / columns
+                    val left = outerMargin + col * (cellWidth + gap)
+                    val top = outerMargin + row * (cellHeight + gap)
+                    val right = left + cellWidth
+                    val bottom = top + cellHeight
+
+                    // Dashed cut guide box
+                    canvas.drawRect(left - 3f, top - 3f, right + 3f, bottom + 3f, dashPaint)
+
+                    val cardBitmap = renderPrintCardBitmap(
+                        context = context,
+                        draft = ticket,
+                        widthPx = (cellWidth * 2.5f).toInt(),
+                        heightPx = (cellHeight * 2.5f).toInt()
+                    )
+                    val dest = android.graphics.RectF(left, top, right, bottom)
+                    canvas.drawBitmap(cardBitmap, null, dest, bitmapPaint)
+                    cardBitmap.recycle()
+                }
+                doc.finishPage(page)
+            }
+
+            FileOutputStream(cacheFile).use { out -> doc.writeTo(out) }
+            doc.close()
+
+            saveToMediaStore(context, cacheFile, fileName, ExportFormat.PDF)
+            val shareUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                cacheFile
+            )
+            ExportResult(
+                success = true,
+                displayMessage = "Print Sheet Ready | Saved ${tickets.size} tickets (${columns}×${safeRows}) to Documents/Ticket Memories.",
+                shareUri = shareUri,
+                mimeType = ExportFormat.PDF.mimeType
+            )
+        }.getOrElse { err ->
+            ExportResult(
+                success = false,
+                displayMessage = "Sheet Export Failed | ${err.localizedMessage ?: "Please try again."}"
+            )
+        }
+    }
+
+    private fun renderPrintCardBitmap(
+        context: Context,
+        draft: TicketDraft,
+        widthPx: Int,
+        heightPx: Int
+    ): Bitmap {
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val theme = draft.colorTheme
+        val bgColor = android.graphics.Color.argb(
+            255,
+            (theme.background.red * 255).toInt(),
+            (theme.background.green * 255).toInt(),
+            (theme.background.blue * 255).toInt()
+        )
+        val borderColor = android.graphics.Color.argb(
+            255,
+            (theme.border.red * 255).toInt(),
+            (theme.border.green * 255).toInt(),
+            (theme.border.blue * 255).toInt()
+        )
+        val inkColor = android.graphics.Color.argb(
+            255,
+            (theme.ink.red * 255).toInt(),
+            (theme.ink.green * 255).toInt(),
+            (theme.ink.blue * 255).toInt()
+        )
+        val mutedColor = android.graphics.Color.argb(
+            255,
+            (theme.mutedInk.red * 255).toInt(),
+            (theme.mutedInk.green * 255).toInt(),
+            (theme.mutedInk.blue * 255).toInt()
+        )
+
+        val pad = widthPx * 0.055f
+        val rect = android.graphics.RectF(pad * 0.5f, pad * 0.5f, widthPx - pad * 0.5f, heightPx - pad * 0.5f)
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(rect, 26f, 26f, cardPaint)
+        canvas.drawRoundRect(rect, 26f, 26f, borderPaint)
+
+        // Photo region
+        val photoLeft = rect.left + pad
+        val photoTop = rect.top + pad
+        val photoRight = rect.right - pad
+        val photoBottom = rect.top + rect.height() * 0.56f
+        val photoRect = android.graphics.RectF(photoLeft, photoTop, photoRight, photoBottom)
+        val photoBitmap = loadSampledPhoto(context, draft.primaryPhotoPath, draft.templateType.samplePhotoRes)
+        if (photoBitmap != null) {
+            val saveCount = canvas.save()
+            val clipPath = android.graphics.Path().apply {
+                addRoundRect(photoRect, 16f, 16f, android.graphics.Path.Direction.CW)
+            }
+            canvas.clipPath(clipPath)
+            val srcRatio = photoBitmap.width.toFloat() / photoBitmap.height.toFloat()
+            val dstRatio = photoRect.width() / photoRect.height()
+            val srcRect = if (srcRatio > dstRatio) {
+                val cropW = (photoBitmap.height * dstRatio).toInt()
+                val sx = (photoBitmap.width - cropW) / 2
+                android.graphics.Rect(sx, 0, sx + cropW, photoBitmap.height)
+            } else {
+                val cropH = (photoBitmap.width / dstRatio).toInt()
+                val sy = (photoBitmap.height - cropH) / 2
+                android.graphics.Rect(0, sy, photoBitmap.width, sy + cropH)
+            }
+            canvas.drawBitmap(photoBitmap, srcRect, photoRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restoreToCount(saveCount)
+            photoBitmap.recycle()
+        }
+
+        // Metadata typography
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mutedColor
+            textSize = widthPx * 0.036f
+            typeface = android.graphics.Typeface.MONOSPACE
+            letterSpacing = 0.08f
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkColor
+            textSize = widthPx * 0.068f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mutedColor
+            textSize = widthPx * 0.042f
+            typeface = android.graphics.Typeface.SANS_SERIF
+        }
+
+        var y = photoBottom + widthPx * 0.07f
+        canvas.drawText(draft.templateType.categoryLabel.uppercase(), photoLeft, y, metaPaint)
+        y += widthPx * 0.085f
+        val titleText = draft.title.ifBlank { draft.templateType.displayName }.take(24)
+        canvas.drawText(titleText, photoLeft, y, titlePaint)
+        y += widthPx * 0.06f
+        if (draft.names.isNotBlank()) {
+            canvas.drawText(draft.names.take(30), photoLeft, y, bodyPaint)
+            y += widthPx * 0.055f
+        }
+        val dateLoc = listOf(draft.dateText, draft.location).filter { it.isNotBlank() }.joinToString(" · ")
+        if (dateLoc.isNotBlank()) {
+            canvas.drawText(dateLoc.take(34), photoLeft, y, bodyPaint)
+        }
+
+        // Footer divider & serial code
+        val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            strokeWidth = 2f
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)
+        }
+        val footerLineY = rect.bottom - widthPx * 0.12f
+        canvas.drawLine(photoLeft, footerLineY, photoRight, footerLineY, dashPaint)
+        canvas.drawText(draft.serialNumber, photoLeft, rect.bottom - widthPx * 0.048f, metaPaint)
+
+        return bitmap
+    }
+
+    private fun loadSampledPhoto(context: Context, path: String?, fallbackRes: Int): Bitmap? {
+        return runCatching {
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+            if (!path.isNullOrBlank() && File(path).exists()) {
+                android.graphics.BitmapFactory.decodeFile(path, opts)
+            } else {
+                android.graphics.BitmapFactory.decodeResource(context.resources, fallbackRes, opts)
+            }
+        }.getOrNull()
+    }
 }
