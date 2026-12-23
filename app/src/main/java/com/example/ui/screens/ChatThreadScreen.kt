@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +58,8 @@ import com.example.data.remote.ChatConversation
 import com.example.data.remote.ChatMessage
 import com.example.data.remote.ChatRepository
 import com.example.ui.components.PaperGrainOverlay
+import com.example.ui.components.extractFirstWebUrl
+import com.example.ui.components.isReelOrShortVideoUrl
 import com.example.ui.theme.CourierPrimeFamily
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -85,6 +90,7 @@ fun ChatThreadScreen(
     var draftText by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var isSharingInvite by remember { mutableStateOf(false) }
+    var inlineSendError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -213,6 +219,18 @@ fun ChatThreadScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
+            inlineSendError?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f))
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+
             // Message composer
             Row(
                 modifier = Modifier
@@ -252,6 +270,7 @@ fun ChatThreadScreen(
                             val toSend = draftText.trim()
                             if (toSend.isNotEmpty() && !isSending) {
                                 draftText = ""
+                                inlineSendError = null
                                 scope.launch {
                                     isSending = true
                                     val res = chatRepository.sendMessage(
@@ -263,7 +282,9 @@ fun ChatThreadScreen(
                                     isSending = false
                                     res.onFailure { err ->
                                         draftText = toSend
-                                        onShowMessage("Send Failed | ${err.message ?: "Message could not be sent."}")
+                                        val msg = err.message ?: "Message could not be sent."
+                                        inlineSendError = msg
+                                        onShowMessage("Send Failed | $msg")
                                     }
                                 }
                             }
@@ -306,10 +327,14 @@ private fun ChatMessageBubble(
         if (message.createdAtMs <= 0L) ""
         else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAtMs))
     }
+    val context = LocalContext.current
     val detectedLink = remember(message.text) {
         Regex("""ticketmemories://(?:chat|gift)/[A-Za-z0-9_\-]+""")
             .find(message.text)
             ?.value
+    }
+    val detectedWebUrl = remember(message.text) {
+        if (detectedLink == null) extractFirstWebUrl(message.text) else null
     }
 
     Column(
@@ -360,6 +385,52 @@ private fun ChatMessageBubble(
                             color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
+                    }
+                } else if (detectedWebUrl != null) {
+                    val isReel = isReelOrShortVideoUrl(detectedWebUrl)
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        onClick = {
+                            runCatching {
+                                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(detectedWebUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(viewIntent)
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isMine) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isMine) {
+                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            }
+                        ),
+                        modifier = Modifier.testTag("chat_web_link_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isReel) Icons.Outlined.PlayCircleOutline else Icons.Outlined.Link,
+                                contentDescription = null,
+                                tint = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isReel) "Open Reel" else "Open Link",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
                 if (timeLabel.isNotEmpty()) {

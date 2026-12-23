@@ -480,22 +480,6 @@ fun TicketQrStamp(
                     sx += stripeGap
                 }
             }
-            Surface(
-                shape = CircleShape,
-                color = color.copy(alpha = 0.82f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
-                shadowElevation = 2.dp,
-                modifier = Modifier.size(19.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = "Unlock QR code with device lock",
-                        tint = Color.White,
-                        modifier = Modifier.size(10.5.dp)
-                    )
-                }
-            }
         }
         return
     }

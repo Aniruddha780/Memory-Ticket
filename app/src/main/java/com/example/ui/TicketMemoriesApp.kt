@@ -139,6 +139,7 @@ import com.example.data.remote.TicketCodeRegistryRepository
 import com.example.data.remote.TicketSyncRepository
 import com.example.data.remote.UserProfileRepository
 import com.example.notifications.AnniversaryReminderManager
+import com.example.notifications.TicketCodeUnlockManager
 import com.example.model.AppThemeMode
 import com.example.model.TicketDraft
 import com.example.ui.audio.TactileSoundEngine
@@ -149,6 +150,7 @@ import com.example.ui.components.LocalRequestUnlockTicketCodes
 import com.example.ui.components.LocalTicketCodesUnlocked
 import com.example.ui.components.MemoriesLockGate
 import com.example.ui.components.ScannedTicketDetailsDialog
+import com.example.ui.components.ShareToChatDialog
 import com.example.ui.components.TicketDeleteAnimationOverlay
 import com.example.ui.screens.TicketWrappedDialog
 import com.example.ui.security.MemoriesLockHelper
@@ -207,6 +209,8 @@ fun TicketMemoriesApp(
     onClearPendingGiftId: () -> Unit = {},
     pendingChatInviteCode: String? = null,
     onClearPendingChatInviteCode: () -> Unit = {},
+    pendingSharedText: String? = null,
+    onClearPendingSharedText: () -> Unit = {},
     onClearAuthError: () -> Unit,
     onProfileOpened: (onAuthenticated: () -> Unit) -> Unit,
     onSignInWithGoogle: () -> Unit,
@@ -278,6 +282,7 @@ fun TicketMemoriesApp(
         ChatRepository(FirebaseFirestore.getInstance(databaseId))
     }
     var activeConversation by remember { mutableStateOf<ChatConversation?>(null) }
+    var shareToChatText by remember { mutableStateOf<String?>(null) }
     var pendingChatInviteDialog by remember { mutableStateOf<ChatInvitePreview?>(null) }
     var isJoiningInviteDialog by remember { mutableStateOf(false) }
     var showWrappedDialog by remember { mutableStateOf(false) }
@@ -339,10 +344,28 @@ fun TicketMemoriesApp(
     }
     val isMemoriesLockActive = preferences.memoriesLockEnabled && preferences.hasMemoriesPin
     var isMemoriesUnlocked by rememberSaveable { mutableStateOf(false) }
+    val unlockExpiresAtMs by TicketCodeUnlockManager.unlockExpiresAtMs.collectAsStateWithLifecycle()
     var areTicketCodesUnlocked by remember { mutableStateOf(false) }
     var deferredDeepLinkTicketId by rememberSaveable { mutableStateOf<Long?>(null) }
     var autoStartScanner by rememberSaveable { mutableStateOf(false) }
     var autoTearVoiceForPreview by rememberSaveable { mutableStateOf(false) }
+
+    // Silently restore and enforce the active unlock window with zero in-app timer UI
+    LaunchedEffect(Unit) {
+        val activeExpiry = TicketCodeUnlockManager.refreshState(context)
+        areTicketCodesUnlocked = activeExpiry > System.currentTimeMillis()
+    }
+    LaunchedEffect(unlockExpiresAtMs) {
+        val remaining = unlockExpiresAtMs - System.currentTimeMillis()
+        if (remaining > 0L) {
+            areTicketCodesUnlocked = true
+            delay(remaining)
+            TicketCodeUnlockManager.lockNow(context)
+            areTicketCodesUnlocked = false
+        } else {
+            areTicketCodesUnlocked = false
+        }
+    }
 
     val requestUnlockTicketCodes: () -> Unit = remember(context) {
         {
@@ -352,21 +375,30 @@ fun TicketMemoriesApp(
             } else {
                 MemoriesLockHelper.launchDeviceUnlockPrompt(
                     activity = activity,
-                    onSuccess = { areTicketCodesUnlocked = true },
+                    onSuccess = {
+                        TicketCodeUnlockManager.unlock(context)
+                        areTicketCodesUnlocked = true
+                    },
                     onError = viewModel::showToast
                 )
             }
         }
     }
 
-    // Automatically re-lock Memories (if enabled) and ticket codes whenever app goes to background
+    // Re-lock Memories on background (if enabled), and sync ticket-code unlock window on resume
     DisposableEffect(lifecycleOwner, isMemoriesLockActive) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                areTicketCodesUnlocked = false
-                if (isMemoriesLockActive) {
-                    isMemoriesUnlocked = false
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (isMemoriesLockActive) {
+                        isMemoriesUnlocked = false
+                    }
                 }
+                Lifecycle.Event.ON_RESUME -> {
+                    val activeExpiry = TicketCodeUnlockManager.refreshState(context)
+                    areTicketCodesUnlocked = activeExpiry > System.currentTimeMillis()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -406,6 +438,14 @@ fun TicketMemoriesApp(
                 receivedGiftState = result
             }
         }
+    }
+
+    // Handle incoming text, Reels links, or URLs shared from other phone apps (ACTION_SEND)
+    LaunchedEffect(pendingSharedText, hasAcceptedTerms) {
+        val incoming = pendingSharedText ?: return@LaunchedEffect
+        if (!hasAcceptedTerms) return@LaunchedEffect
+        onClearPendingSharedText()
+        shareToChatText = incoming
     }
 
     // Handle incoming shareable chat invite links (ticketmemories://chat/{inviteCode})
@@ -694,7 +734,10 @@ fun TicketMemoriesApp(
         CompositionLocalProvider(
             LocalTicketCodesUnlocked provides areTicketCodesUnlocked,
             LocalRequestUnlockTicketCodes provides requestUnlockTicketCodes,
-            LocalLockTicketCodes provides { areTicketCodesUnlocked = false }
+            LocalLockTicketCodes provides {
+                TicketCodeUnlockManager.lockNow(context)
+                areTicketCodesUnlocked = false
+            }
         ) {
         if (!hasAcceptedTerms) {
             WelcomeTermsScreen(onAccepted = viewModel::acceptTerms)
@@ -1156,7 +1199,8 @@ fun TicketMemoriesApp(
                             onAutoTearVoiceConsumed = { autoTearVoiceForPreview = false },
                             isSignedIn = currentUserId != null,
                             onSignInWithGoogle = onSignInWithGoogle,
-                            onShareGiftLink = viewModel::publishGiftLink
+                            onShareGiftLink = viewModel::publishGiftLink,
+                            onSendToChat = { text -> shareToChatText = text }
                         )
                     }
                 }
@@ -1677,6 +1721,29 @@ fun TicketMemoriesApp(
                         }
                     },
                     onDismiss = { scannedTicketState = null }
+                )
+            }
+
+            shareToChatText?.let { textToSend ->
+                ShareToChatDialog(
+                    initialText = textToSend,
+                    chatRepository = chatRepository,
+                    currentUserId = currentUserId,
+                    currentUserName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
+                    currentUserPhotoUrl = userPhotoUrl,
+                    onSignInWithGoogle = onSignInWithGoogle,
+                    onSentToConversation = { convo ->
+                        shareToChatText = null
+                        activeConversation = convo
+                        navController.navigate(TicketRoutes.INBOX) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                        }
+                        navController.navigate(TicketRoutes.CHAT) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onDismiss = { shareToChatText = null }
                 )
             }
         }

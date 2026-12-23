@@ -444,81 +444,44 @@ fun StampDecoratorTray(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Row 1: Back stamp label + quick Rotate & Clear
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // Row 1: Stamp Style Picker with explicit "None" option first (no default stamp applied)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
-            ) {
-                Text(
-                    text = "Back Watermark",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                )
-            }
-
-            if (activeStamp != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(
+            item(key = "stamp_none") {
+                val isNone = activeStamp == null
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { replaceActiveStamp(null) }
+                        .testTag("stamp_preset_none"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isNone) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = BorderStroke(
+                        width = if (isNone) 2.dp else 1.dp,
+                        color = if (isNone) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .clickable {
-                                val nextRot = when {
-                                    activeStamp.rotationDeg < -8f -> 0f
-                                    activeStamp.rotationDeg < 6f -> 10f
-                                    else -> -12f
-                                }
-                                replaceActiveStamp(activeStamp.copy(rotationDeg = nextRot))
-                            }
-                            .testTag("stamp_rotate_button"),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            .width(68.dp)
+                            .height(78.dp)
+                            .padding(horizontal = 6.dp, vertical = 8.dp)
                     ) {
-                        Box(modifier = Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.RotateRight,
-                                contentDescription = "Tilt stamp angle",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .clickable { replaceActiveStamp(null) }
-                            .testTag("stamp_clear_button"),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
-                    ) {
-                        Box(modifier = Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = "Remove stamp",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Text(
+                            text = "None",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isNone) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1
+                        )
                     }
                 }
             }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Row 2: Stamp Style Picker with live mini vintage vector previews
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(TicketStampType.entries, key = { it.name }) { type ->
                 val isSelected = activeStamp?.type == type
                 Surface(
@@ -553,7 +516,7 @@ fun StampDecoratorTray(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .width(82.dp)
+                            .width(78.dp)
                             .padding(horizontal = 6.dp, vertical = 8.dp)
                     ) {
                         VintageStampGraphic(
@@ -562,7 +525,7 @@ fun StampDecoratorTray(
                             dateText = dateText,
                             locationText = locationText,
                             serialNumber = serialNumber,
-                            size = 52.dp
+                            size = 44.dp
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -576,95 +539,127 @@ fun StampDecoratorTray(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Row 3: Vintage Ink Color Swatches — live-recolors the active stamp immediately!
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "INK",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TicketStampInk.entries.forEach { ink ->
-                    val isSelected = activeInk == ink
-                    Box(
+        // Only show Rotate / Remove, Ink color, and Watermark strength once a stamp is actually added
+        if (activeStamp != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "INK",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TicketStampInk.entries.forEach { ink ->
+                        val isSelected = activeInk == ink
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(ink.color)
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onBackground else Color.White.copy(alpha = 0.65f),
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    replaceActiveStamp(activeStamp.copy(ink = ink))
+                                }
+                                .testTag("stamp_ink_${ink.name.lowercase()}")
+                        )
+                    }
+                    Surface(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(34.dp)
                             .clip(CircleShape)
-                            .background(ink.color)
-                            .border(
-                                width = if (isSelected) 3.dp else 1.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.onBackground else Color.White.copy(alpha = 0.65f),
-                                shape = CircleShape
-                            )
                             .clickable {
-                                val target = activeStamp ?: TicketStampPlacement(
-                                    type = TicketStampType.POSTMARK_CIRCLE,
-                                    ink = ink,
-                                    side = TicketStampSide.BACK,
-                                    slotIndex = 0,
-                                    rotationDeg = TicketStampPlacement.defaultRotationForSide(TicketStampSide.BACK),
-                                    strengthLevel = activeStrength.ordinal
-                                )
-                                replaceActiveStamp(target.copy(ink = ink))
+                                val nextRot = when {
+                                    activeStamp.rotationDeg < -8f -> 0f
+                                    activeStamp.rotationDeg < 6f -> 10f
+                                    else -> -12f
+                                }
+                                replaceActiveStamp(activeStamp.copy(rotationDeg = nextRot))
                             }
-                            .testTag("stamp_ink_${ink.name.lowercase()}")
-                    )
+                            .testTag("stamp_rotate_button"),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.RotateRight,
+                                contentDescription = "Tilt stamp angle",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable { replaceActiveStamp(null) }
+                            .testTag("stamp_clear_button"),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                    ) {
+                        Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Remove stamp",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
-        // Row 4: Watermark Opacity Strength (Faint / Classic / Bold)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "WATERMARK",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Spacer(Modifier.weight(1f))
-            TicketStampStrength.entries.forEach { strength ->
-                val isSelected = activeStrength == strength
-                Surface(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(50))
-                        .clickable {
-                            val target = activeStamp ?: TicketStampPlacement(
-                                type = TicketStampType.POSTMARK_CIRCLE,
-                                ink = activeInk,
-                                side = TicketStampSide.BACK,
-                                slotIndex = 0,
-                                rotationDeg = TicketStampPlacement.defaultRotationForSide(TicketStampSide.BACK),
-                                strengthLevel = strength.ordinal
-                            )
-                            replaceActiveStamp(target.copy(strengthLevel = strength.ordinal))
-                        }
-                        .testTag("stamp_strength_${strength.name.lowercase()}"),
-                    shape = RoundedCornerShape(50),
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                    )
-                ) {
-                    Text(
-                        text = strength.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "WATERMARK",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(Modifier.weight(1f))
+                TicketStampStrength.entries.forEach { strength ->
+                    val isSelected = activeStrength == strength
+                    Surface(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                replaceActiveStamp(activeStamp.copy(strengthLevel = strength.ordinal))
+                            }
+                            .testTag("stamp_strength_${strength.name.lowercase()}"),
+                        shape = RoundedCornerShape(50),
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Text(
+                            text = strength.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
         }

@@ -96,6 +96,7 @@ fun GiftEnvelopeRevealDialog(
     isSignedIn: Boolean = false,
     onSignInWithGoogle: () -> Unit = {},
     onShareGiftLink: ((TicketDraft, (String?) -> Unit) -> Unit)? = null,
+    onSendLinkToChat: ((String) -> Unit)? = null,
     onSaveReceivedGift: ((TicketDraft) -> Unit)? = null,
     onShowMessage: (String) -> Unit = {},
     onDismiss: () -> Unit
@@ -106,6 +107,7 @@ fun GiftEnvelopeRevealDialog(
 
     var stage by remember { mutableStateOf(EnvelopeStage.SEALED) }
     var isSharingLink by remember { mutableStateOf(false) }
+    var pendingShareLinkText by remember { mutableStateOf<String?>(null) }
     var isRevealedFlipped by remember { mutableStateOf(false) }
     val ticketRecoilY = remember { Animatable(0f) }
 
@@ -179,15 +181,17 @@ fun GiftEnvelopeRevealDialog(
         shareHandler(draft) { link ->
             isSharingLink = false
             if (!link.isNullOrBlank()) {
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "A Ticket Gift For You: ${draft.title}")
-                    putExtra(
-                        Intent.EXTRA_TEXT,
-                        "I sealed a keepsake ticket for you in a wax-stamped gift envelope!\n\nTap to break the seal and open it in Ticket Memories:\n$link"
-                    )
+                val shareText = "I sealed a keepsake ticket for you in a wax-stamped gift envelope!\n\nTap to break the seal and open it in Ticket Memories:\n$link"
+                if (onSendLinkToChat != null) {
+                    pendingShareLinkText = shareText
+                } else {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "A Ticket Gift For You: ${draft.title}")
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Send Gift Envelope Link"))
                 }
-                context.startActivity(Intent.createChooser(shareIntent, "Send Gift Envelope Link"))
             }
         }
     }
@@ -646,5 +650,27 @@ fun GiftEnvelopeRevealDialog(
                 }
             }
         }
+    }
+
+    pendingShareLinkText?.let { shareText ->
+        ShareDestinationChoiceDialog(
+            title = "Share Gift Envelope",
+            subtitle = "Send your sealed gift link right in Chat or to another app.",
+            onSendInChat = {
+                pendingShareLinkText = null
+                onDismiss()
+                onSendLinkToChat?.invoke(shareText)
+            },
+            onShareToOtherApps = {
+                pendingShareLinkText = null
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "A Ticket Gift For You: ${draft.title}")
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Send Gift Envelope Link"))
+            },
+            onDismiss = { pendingShareLinkText = null }
+        )
     }
 }

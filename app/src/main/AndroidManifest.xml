@@ -57,6 +57,13 @@
                     android:host="chat"
                     android:scheme="ticketmemories" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <receiver
@@ -112,6 +119,10 @@
 
         <receiver
             android:name=".notifications.AnniversaryReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notifications.TicketCodeLockReceiver"
             android:exported="false" />
 
         <provider

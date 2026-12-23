@@ -32,6 +32,7 @@ class MainActivity : FragmentActivity() {
     private val pendingWidgetAction = mutableStateOf<String?>(null)
     private val pendingGiftId = mutableStateOf<String?>(null)
     private val pendingChatInviteCode = mutableStateOf<String?>(null)
+    private val pendingSharedText = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +45,7 @@ class MainActivity : FragmentActivity() {
             val widgetAction by pendingWidgetAction
             val giftId by pendingGiftId
             val chatInviteCode by pendingChatInviteCode
+            val sharedText by pendingSharedText
             AppRoot(
                 pendingOpenTicketId = deepLinkTicketId,
                 onClearPendingOpenTicketId = { pendingOpenTicketId.value = null },
@@ -54,7 +56,9 @@ class MainActivity : FragmentActivity() {
                 pendingGiftId = giftId,
                 onClearPendingGiftId = { pendingGiftId.value = null },
                 pendingChatInviteCode = chatInviteCode,
-                onClearPendingChatInviteCode = { pendingChatInviteCode.value = null }
+                onClearPendingChatInviteCode = { pendingChatInviteCode.value = null },
+                pendingSharedText = sharedText,
+                onClearPendingSharedText = { pendingSharedText.value = null }
             )
         }
     }
@@ -102,6 +106,34 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val extraText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            val extraSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+            val combined = when {
+                extraText.isNotEmpty() && extraSubject.isNotEmpty() && !extraText.contains(extraSubject, ignoreCase = true) ->
+                    "$extraSubject\n$extraText"
+                extraText.isNotEmpty() -> extraText
+                else -> extraSubject
+            }
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            intent.removeExtra(Intent.EXTRA_SUBJECT)
+            intent.action = null
+            if (combined.isNotBlank()) {
+                val chatInviteMatch = Regex("""ticketmemories://chat/([A-Za-z0-9_\-]+)""", RegexOption.IGNORE_CASE)
+                    .find(combined)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                val giftMatch = Regex("""ticketmemories://gift/([A-Za-z0-9_\-]+)""", RegexOption.IGNORE_CASE)
+                    .find(combined)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                when {
+                    !chatInviteMatch.isNullOrBlank() -> pendingChatInviteCode.value = chatInviteMatch
+                    !giftMatch.isNullOrBlank() -> pendingGiftId.value = giftMatch
+                    else -> pendingSharedText.value = combined.take(2000)
+                }
+            }
+        }
     }
 }
 
@@ -116,7 +148,9 @@ private fun AppRoot(
     pendingGiftId: String?,
     onClearPendingGiftId: () -> Unit,
     pendingChatInviteCode: String?,
-    onClearPendingChatInviteCode: () -> Unit
+    onClearPendingChatInviteCode: () -> Unit,
+    pendingSharedText: String?,
+    onClearPendingSharedText: () -> Unit
 ) {
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -210,6 +244,8 @@ private fun AppRoot(
         onClearPendingGiftId = onClearPendingGiftId,
         pendingChatInviteCode = pendingChatInviteCode,
         onClearPendingChatInviteCode = onClearPendingChatInviteCode,
+        pendingSharedText = pendingSharedText,
+        onClearPendingSharedText = onClearPendingSharedText,
         onClearAuthError = { authErrorMessage = null },
         onProfileOpened = { onAuthenticated ->
             launchGooglePopupForProfile(onAuthenticated)

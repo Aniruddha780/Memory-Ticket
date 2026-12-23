@@ -37,8 +37,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,10 +68,10 @@ import com.example.ui.components.CapturableTicketContainer
 import com.example.ui.components.DoodlePadDialog
 import com.example.ui.components.FlippableTicketStage
 import com.example.ui.components.GiftEnvelopeRevealDialog
-import com.example.ui.components.LocalLockTicketCodes
 import com.example.ui.components.LocalRequestUnlockTicketCodes
 import com.example.ui.components.LocalTicketCodesUnlocked
 import com.example.ui.components.PaperGrainOverlay
+import com.example.ui.components.ShareDestinationChoiceDialog
 import com.example.ui.components.TearableVoiceStub
 import com.example.ui.components.TicketBackArtwork
 import com.example.ui.components.VintageOutlinedButton
@@ -100,7 +98,8 @@ fun TicketPreviewScreen(
     onAutoTearVoiceConsumed: () -> Unit = {},
     isSignedIn: Boolean = false,
     onSignInWithGoogle: () -> Unit = {},
-    onShareGiftLink: (TicketDraft, (String?) -> Unit) -> Unit = { _, done -> done(null) }
+    onShareGiftLink: (TicketDraft, (String?) -> Unit) -> Unit = { _, done -> done(null) },
+    onSendToChat: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -113,6 +112,7 @@ fun TicketPreviewScreen(
     var showBackNoteDialog by remember { mutableStateOf(false) }
     var showDoodlePad by remember { mutableStateOf(false) }
     var showGiftEnvelope by remember { mutableStateOf(false) }
+    var showShareChoiceDialog by remember { mutableStateOf(false) }
     var backNoteDraft by remember(draft.id, draft.backSideNote) { mutableStateOf(draft.backSideNote) }
     val ticketRecoilY = remember { Animatable(0f) }
 
@@ -186,7 +186,6 @@ fun TicketPreviewScreen(
                 }
                 val codesUnlocked = LocalTicketCodesUnlocked.current
                 val onUnlockCodes = LocalRequestUnlockTicketCodes.current
-                val onLockCodes = LocalLockTicketCodes.current
                 Text(
                     text = if (codesUnlocked) draft.serialNumber else "•••• •••• ••••",
                     style = MaterialTheme.typography.labelMedium,
@@ -196,18 +195,6 @@ fun TicketPreviewScreen(
                     }
                 )
                 Row {
-                    IconButton(
-                        onClick = {
-                            if (codesUnlocked) onLockCodes?.invoke() else onUnlockCodes?.invoke()
-                        },
-                        modifier = Modifier.testTag("preview_toggle_codes_lock_button")
-                    ) {
-                        Icon(
-                            imageVector = if (codesUnlocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                            contentDescription = if (codesUnlocked) "Hide ticket codes" else "Unlock barcode & QR",
-                            tint = if (codesUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
-                        )
-                    }
                     if (draft.id != 0L) {
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
@@ -446,7 +433,7 @@ fun TicketPreviewScreen(
                                 VintageOutlinedButton(
                                     text = "Share",
                                     icon = Icons.Outlined.Share,
-                                    onClick = { export(defaultExportFormat, shareAfter = true) },
+                                    onClick = { showShareChoiceDialog = true },
                                     testTag = "preview_share_button",
                                     modifier = Modifier.weight(1f)
                                 )
@@ -528,12 +515,23 @@ fun TicketPreviewScreen(
             )
         }
 
+        if (showShareChoiceDialog) {
+            ShareDestinationChoiceDialog(
+                title = "Share Ticket",
+                subtitle = "Send your ticket details right in Chat or export to another app.",
+                onSendInChat = { onSendToChat(TicketExporter.buildShareText(draft)) },
+                onShareToOtherApps = { export(defaultExportFormat, shareAfter = true) },
+                onDismiss = { showShareChoiceDialog = false }
+            )
+        }
+
         if (showGiftEnvelope) {
             GiftEnvelopeRevealDialog(
                 draft = draft,
                 isSignedIn = isSignedIn,
                 onSignInWithGoogle = onSignInWithGoogle,
                 onShareGiftLink = onShareGiftLink,
+                onSendLinkToChat = onSendToChat,
                 onShowMessage = onShowMessage,
                 onDismiss = { showGiftEnvelope = false }
             )
