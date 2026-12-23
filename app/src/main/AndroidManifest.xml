@@ -125,6 +125,15 @@
             android:name=".notifications.TicketCodeLockReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".notifications.ChatReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.action.CHAT_INLINE_REPLY" />
+                <action android:name="com.example.action.CHAT_MARK_READ" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

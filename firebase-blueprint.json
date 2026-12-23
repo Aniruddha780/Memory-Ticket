@@ -185,6 +185,146 @@
         "foilBorder", "doodlesSerialized", "showBarcode", "showQrCode",
         "createdAt", "updatedAt"
       ]
+    },
+    "UserKeyBundle": {
+      "title": "UserKeyBundle",
+      "description": "Public Signal Protocol PQXDH prekey bundle and presence for a device (zero private keys).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "integer" },
+        "registrationId": { "type": "integer" },
+        "identityKeyBase64": { "type": "string" },
+        "signedPreKeyId": { "type": "integer" },
+        "signedPreKeyBase64": { "type": "string" },
+        "signedPreKeySigBase64": { "type": "string" },
+        "kyberPreKeyId": { "type": "integer" },
+        "kyberPreKeyBase64": { "type": "string" },
+        "kyberPreKeySigBase64": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "online": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "deviceId", "registrationId", "identityKeyBase64",
+        "signedPreKeyId", "signedPreKeyBase64", "signedPreKeySigBase64",
+        "kyberPreKeyId", "kyberPreKeyBase64", "kyberPreKeySigBase64",
+        "displayName", "photoUrl", "online", "lastSeenAt", "updatedAt"
+      ]
+    },
+    "OneTimePreKey": {
+      "title": "OneTimePreKey",
+      "description": "Public Curve25519 one-time prekey claimed and deleted on PQXDH/X3DH session setup.",
+      "type": "object",
+      "properties": {
+        "preKeyId": { "type": "integer" },
+        "publicKeyBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["preKeyId", "publicKeyBase64", "createdAt"]
+    },
+    "E2eeConversation": {
+      "title": "E2eeConversation",
+      "description": "1:1 or group conversation routing metadata without any plaintext message content.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "isGroup": { "type": "boolean" },
+        "title": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "adminUids": { "type": "array", "items": { "type": "string" } },
+        "memberNames": { "type": "object" },
+        "distributionId": { "type": "string" },
+        "disappearingSeconds": { "type": "integer" },
+        "typingUid": { "type": "string" },
+        "typingName": { "type": "string" },
+        "typingAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "isGroup", "title", "memberUids", "adminUids", "memberNames",
+        "distributionId", "disappearingSeconds", "typingUid", "typingName",
+        "typingAt", "lastActivityAt", "createdBy", "createdAt"
+      ]
+    },
+    "E2eePendingEnvelope": {
+      "title": "E2eePendingEnvelope",
+      "description": "Temporary Signal Protocol ciphertext mailbox entry deleted by recipient after confirmed local Room commit.",
+      "type": "object",
+      "properties": {
+        "envelopeId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderDeviceId": { "type": "integer" },
+        "recipientUid": { "type": "string" },
+        "recipientDeviceId": { "type": "integer" },
+        "envelopeKind": { "type": "string" },
+        "ciphertextBase64": { "type": "string" },
+        "attachmentId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "envelopeId", "conversationId", "senderUid", "senderDeviceId",
+        "recipientUid", "recipientDeviceId", "envelopeKind", "ciphertextBase64",
+        "createdAt", "expiresAt"
+      ]
+    },
+    "E2eeEncryptedAttachment": {
+      "title": "E2eeEncryptedAttachment",
+      "description": "Temporary AES-256-GCM encrypted image blob (key/IV delivered inside Signal ciphertext) deleted after recipient download.",
+      "type": "object",
+      "properties": {
+        "attachmentId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "pendingUids": { "type": "array", "items": { "type": "string" } },
+        "ciphertextBase64": { "type": "string" },
+        "sha256Hex": { "type": "string" },
+        "byteLength": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["attachmentId", "senderUid", "pendingUids", "ciphertextBase64", "sha256Hex", "byteLength", "createdAt"]
+    },
+    "E2eeBlockedUser": {
+      "title": "E2eeBlockedUser",
+      "description": "Owner-only blocked user record.",
+      "type": "object",
+      "properties": {
+        "blockedUid": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockedUid", "createdAt"]
+    },
+    "E2eeReport": {
+      "title": "E2eeReport",
+      "description": "Write-only user abuse report.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "reportedUid": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reportedUid", "conversationId", "reason", "createdAt"]
+    },
+    "E2eeDeviceToken": {
+      "title": "E2eeDeviceToken",
+      "description": "Owner-only FCM push token registration slot.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "token": { "type": "string" },
+        "platform": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "token", "platform", "updatedAt"]
     }
   },
   "firestore": {
@@ -206,19 +346,51 @@
     },
     "/chatConversations/{convId}": {
       "schema": { "$ref": "#/entities/ChatConversation" },
-      "description": "Member-only 1:1 conversations."
+      "description": "Legacy member-only 1:1 conversations."
     },
     "/chatConversations/{convId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Member-only real-time messages within a conversation."
+      "description": "Legacy member-only real-time messages within a conversation."
     },
     "/appNotifications/{notifId}": {
       "schema": { "$ref": "#/entities/AppNotification" },
-      "description": "Recipient-only notifications for chat invite joins and incoming messages."
+      "description": "Recipient-only generic notifications (no plaintext chat previews)."
     },
     "/ticketCodes/{code}": {
       "schema": { "$ref": "#/entities/TicketCodeRecord" },
       "description": "Globally unique 12-char alphanumeric Code 128 and QR ticket lookup registry."
+    },
+    "/userKeyBundles/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/UserKeyBundle" },
+      "description": "Public Signal Protocol PQXDH key bundle and presence per device."
+    },
+    "/userKeyBundles/{userId}/devices/{deviceId}/oneTimePreKeys/{preKeyId}": {
+      "schema": { "$ref": "#/entities/OneTimePreKey" },
+      "description": "Public one-time prekeys consumed during session establishment."
+    },
+    "/e2eeConversations/{convId}": {
+      "schema": { "$ref": "#/entities/E2eeConversation" },
+      "description": "1:1 and group E2EE conversation metadata (zero plaintext messages)."
+    },
+    "/e2eePendingEnvelopes/{envelopeId}": {
+      "schema": { "$ref": "#/entities/E2eePendingEnvelope" },
+      "description": "Recipient-only pending encrypted message envelopes deleted after confirmed delivery."
+    },
+    "/e2eeAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/E2eeEncryptedAttachment" },
+      "description": "Temporary AES-256-GCM encrypted attachment blobs deleted after download."
+    },
+    "/e2eeUserControls/{userId}/blocked/{blockedUid}": {
+      "schema": { "$ref": "#/entities/E2eeBlockedUser" },
+      "description": "Owner-only blocked users list."
+    },
+    "/e2eeReports/{reportId}": {
+      "schema": { "$ref": "#/entities/E2eeReport" },
+      "description": "Create-only abuse reports."
+    },
+    "/e2eeDeviceTokens/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/E2eeDeviceToken" },
+      "description": "Owner-only device push token registration for FCM."
     }
   }
 }

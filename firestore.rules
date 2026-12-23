@@ -519,5 +519,248 @@ service cloud.firestore {
                        isValidTicketCodeId(code) &&
                        existing().ownerUid == request.auth.uid;
     }
+
+    // =========================================================================
+    // END-TO-END ENCRYPTED (E2EE) CHAT SYSTEM (Signal Protocol)
+    // Zero private keys and zero plaintext message content are permitted here.
+    // =========================================================================
+
+    function isValidKeyBundle(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.deviceId is int && data.deviceId >= 1 && data.deviceId <= 9999 &&
+             data.registrationId is int && data.registrationId >= 1 && data.registrationId <= 16384 &&
+             data.identityKeyBase64 is string && data.identityKeyBase64.size() >= 32 && data.identityKeyBase64.size() <= 256 &&
+             data.signedPreKeyId is int && data.signedPreKeyId >= 1 &&
+             data.signedPreKeyBase64 is string && data.signedPreKeyBase64.size() >= 32 && data.signedPreKeyBase64.size() <= 256 &&
+             data.signedPreKeySigBase64 is string && data.signedPreKeySigBase64.size() >= 32 && data.signedPreKeySigBase64.size() <= 256 &&
+             data.kyberPreKeyId is int && data.kyberPreKeyId >= 1 &&
+             data.kyberPreKeyBase64 is string && data.kyberPreKeyBase64.size() >= 100 && data.kyberPreKeyBase64.size() <= 4096 &&
+             data.kyberPreKeySigBase64 is string && data.kyberPreKeySigBase64.size() >= 32 && data.kyberPreKeySigBase64.size() <= 256 &&
+             data.displayName is string && data.displayName.size() <= 60 &&
+             data.photoUrl is string && data.photoUrl.size() <= 500 &&
+             data.online is bool &&
+             data.lastSeenAt is timestamp && data.lastSeenAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function keyBundleKeys() {
+      return [
+        'userId', 'deviceId', 'registrationId', 'identityKeyBase64',
+        'signedPreKeyId', 'signedPreKeyBase64', 'signedPreKeySigBase64',
+        'kyberPreKeyId', 'kyberPreKeyBase64', 'kyberPreKeySigBase64',
+        'displayName', 'photoUrl', 'online', 'lastSeenAt', 'updatedAt'
+      ];
+    }
+
+    match /userKeyBundles/{userId}/devices/{deviceId} {
+      // Signed-in peers may read PUBLIC key bundles only; private keys are rejected by schema.
+      allow get, list: if isSignedIn() && isValidId(userId);
+      allow create, update: if isOwner(userId) &&
+                               isValidId(userId) &&
+                               isValidId(deviceId) &&
+                               incoming().userId == request.auth.uid &&
+                               incoming().keys().hasAll(keyBundleKeys()) &&
+                               incoming().keys().hasOnly(keyBundleKeys()) &&
+                               isValidKeyBundle(incoming());
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(deviceId);
+
+      match /oneTimePreKeys/{preKeyId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && isValidId(deviceId);
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         isValidId(preKeyId) &&
+                         incoming().keys().hasAll(['preKeyId', 'publicKeyBase64', 'createdAt']) &&
+                         incoming().keys().hasOnly(['preKeyId', 'publicKeyBase64', 'createdAt']) &&
+                         incoming().preKeyId is int && incoming().preKeyId >= 1 &&
+                         incoming().publicKeyBase64 is string && incoming().publicKeyBase64.size() >= 32 && incoming().publicKeyBase64.size() <= 256 &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow update: if false;
+        // Owner can prune old OTPKs; initiator can atomically claim/delete one OTPK on session setup.
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(deviceId) && isValidId(preKeyId);
+      }
+    }
+
+    function isValidE2eeConversation(data) {
+      return data.id is string && isValidConvId(data.id) &&
+             data.isGroup is bool &&
+             data.title is string && data.title.size() <= 80 &&
+             data.memberUids is list && data.memberUids.size() >= 2 && data.memberUids.size() <= 50 &&
+             data.adminUids is list && data.adminUids.size() >= 1 && data.adminUids.size() <= 50 &&
+             data.memberNames is map && data.memberNames.size() <= 50 &&
+             data.distributionId is string && data.distributionId.size() <= 64 &&
+             data.disappearingSeconds is int && data.disappearingSeconds >= 0 && data.disappearingSeconds <= 2592000 &&
+             data.typingUid is string && data.typingUid.size() <= 128 &&
+             data.typingName is string && data.typingName.size() <= 60 &&
+             data.typingAt is timestamp && data.typingAt <= request.time &&
+             data.lastActivityAt is timestamp && data.lastActivityAt <= request.time &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function e2eeConversationKeys() {
+      return [
+        'id', 'isGroup', 'title', 'memberUids', 'adminUids', 'memberNames',
+        'distributionId', 'disappearingSeconds', 'typingUid', 'typingName',
+        'typingAt', 'lastActivityAt', 'createdBy', 'createdAt'
+      ];
+    }
+
+    match /e2eeConversations/{convId} {
+      allow get: if isSignedIn() && isValidConvId(convId) &&
+                    (resource == null || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidConvId(convId) &&
+                       incoming().id == convId &&
+                       incoming().createdBy == request.auth.uid &&
+                       (request.auth.uid in incoming().memberUids) &&
+                       (request.auth.uid in incoming().adminUids) &&
+                       incoming().keys().hasAll(e2eeConversationKeys()) &&
+                       incoming().keys().hasOnly(e2eeConversationKeys()) &&
+                       isValidE2eeConversation(incoming());
+
+      allow update: if isValidE2eeConversation(incoming()) &&
+                       isSignedIn() &&
+                       isValidConvId(convId) &&
+                       (request.auth.uid in existing().memberUids) &&
+                       incoming().id == existing().id &&
+                       incoming().isGroup == existing().isGroup &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().distributionId == existing().distributionId &&
+                       incoming().keys().hasAll(e2eeConversationKeys()) &&
+                       incoming().keys().hasOnly(e2eeConversationKeys()) &&
+                       (
+                         (request.auth.uid in existing().adminUids) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['typingUid', 'typingName', 'typingAt', 'lastActivityAt', 'disappearingSeconds'])
+                       );
+
+      allow delete: if isSignedIn() && isValidConvId(convId) && (request.auth.uid in existing().adminUids);
+    }
+
+    function isValidPendingEnvelope(data) {
+      return data.envelopeId is string && isValidId(data.envelopeId) &&
+             data.conversationId is string && isValidConvId(data.conversationId) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderDeviceId is int && data.senderDeviceId >= 1 && data.senderDeviceId <= 9999 &&
+             data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+             data.recipientDeviceId is int && data.recipientDeviceId >= 1 && data.recipientDeviceId <= 9999 &&
+             data.envelopeKind in [
+               'SIGNAL_PREKEY', 'SIGNAL_MSG', 'GROUP_SENDER_KEY', 'GROUP_MSG',
+               'DELIVERY_ACK', 'READ_ACK', 'EDIT', 'DELETE', 'REACTION'
+             ] &&
+             data.ciphertextBase64 is string && data.ciphertextBase64.size() >= 16 && data.ciphertextBase64.size() <= 120000 &&
+             (!('attachmentId' in data) || (data.attachmentId is string && isValidId(data.attachmentId))) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.expiresAt is timestamp && data.expiresAt >= data.createdAt;
+    }
+
+    match /e2eePendingEnvelopes/{envelopeId} {
+      // Strictly recipient-only mailbox read & delete. Server never holds plaintext.
+      allow get, list: if isSignedIn() && existing().recipientUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(envelopeId) &&
+                       incoming().envelopeId == envelopeId &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().recipientUid != request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'envelopeId', 'conversationId', 'senderUid', 'senderDeviceId',
+                         'recipientUid', 'recipientDeviceId', 'envelopeKind',
+                         'ciphertextBase64', 'createdAt', 'expiresAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'envelopeId', 'conversationId', 'senderUid', 'senderDeviceId',
+                         'recipientUid', 'recipientDeviceId', 'envelopeKind',
+                         'ciphertextBase64', 'attachmentId', 'createdAt', 'expiresAt'
+                       ]) &&
+                       isValidPendingEnvelope(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(envelopeId) && existing().recipientUid == request.auth.uid;
+    }
+
+    function isValidEncryptedAttachment(data) {
+      return data.attachmentId is string && isValidId(data.attachmentId) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.pendingUids is list && data.pendingUids.size() <= 50 &&
+             data.ciphertextBase64 is string && data.ciphertextBase64.size() >= 24 && data.ciphertextBase64.size() <= 750000 &&
+             data.sha256Hex is string && data.sha256Hex.size() == 64 &&
+             data.byteLength is int && data.byteLength >= 16 && data.byteLength <= 600000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /e2eeAttachments/{attachmentId} {
+      allow get: if isSignedIn() && isValidId(attachmentId) && (request.auth.uid in existing().pendingUids);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(attachmentId) &&
+                       incoming().attachmentId == attachmentId &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().pendingUids.size() >= 1 &&
+                       incoming().keys().hasAll(['attachmentId', 'senderUid', 'pendingUids', 'ciphertextBase64', 'sha256Hex', 'byteLength', 'createdAt']) &&
+                       incoming().keys().hasOnly(['attachmentId', 'senderUid', 'pendingUids', 'ciphertextBase64', 'sha256Hex', 'byteLength', 'createdAt']) &&
+                       isValidEncryptedAttachment(incoming());
+
+      allow update: if isValidEncryptedAttachment(incoming()) &&
+                       isSignedIn() &&
+                       isValidId(attachmentId) &&
+                       (request.auth.uid in existing().pendingUids) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['pendingUids']) &&
+                       incoming().pendingUids.size() < existing().pendingUids.size() &&
+                       existing().pendingUids.hasAll(incoming().pendingUids) &&
+                       !(request.auth.uid in incoming().pendingUids);
+
+      allow delete: if isSignedIn() && isValidId(attachmentId) && (
+        existing().senderUid == request.auth.uid ||
+        (existing().pendingUids.size() == 1 && (request.auth.uid in existing().pendingUids))
+      );
+    }
+
+    match /e2eeUserControls/{userId}/blocked/{blockedUid} {
+      allow get, list: if isOwner(userId) && isValidId(userId);
+      allow create, update: if isOwner(userId) &&
+                               isValidId(userId) &&
+                               isValidId(blockedUid) &&
+                               blockedUid != request.auth.uid &&
+                               incoming().keys().hasAll(['blockedUid', 'createdAt']) &&
+                               incoming().keys().hasOnly(['blockedUid', 'reason', 'createdAt']) &&
+                               incoming().blockedUid == blockedUid &&
+                               (!('reason' in incoming()) || (incoming().reason is string && incoming().reason.size() <= 200)) &&
+                               incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(blockedUid);
+    }
+
+    match /e2eeReports/{reportId} {
+      allow get, list, update, delete: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().reporterUid == request.auth.uid &&
+                       incoming().reportedUid is string && incoming().reportedUid.size() >= 1 && incoming().reportedUid.size() <= 128 &&
+                       incoming().reportedUid != request.auth.uid &&
+                       incoming().conversationId is string && incoming().conversationId.size() <= 260 &&
+                       incoming().reason is string && incoming().reason.size() >= 1 && incoming().reason.size() <= 500 &&
+                       incoming().keys().hasAll(['reporterUid', 'reportedUid', 'conversationId', 'reason', 'createdAt']) &&
+                       incoming().keys().hasOnly(['reporterUid', 'reportedUid', 'conversationId', 'reason', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+    }
+
+    match /e2eeDeviceTokens/{userId}/devices/{deviceId} {
+      allow get, list: if isOwner(userId) && isValidId(userId);
+      allow create, update: if isOwner(userId) &&
+                               isValidId(userId) &&
+                               isValidId(deviceId) &&
+                               incoming().userId == request.auth.uid &&
+                               incoming().token is string && incoming().token.size() >= 1 && incoming().token.size() <= 1024 &&
+                               incoming().keys().hasAll(['userId', 'deviceId', 'token', 'platform', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['userId', 'deviceId', 'token', 'platform', 'updatedAt']) &&
+                               incoming().platform == 'ANDROID' &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(deviceId);
+    }
   }
 }
+

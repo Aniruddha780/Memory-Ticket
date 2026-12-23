@@ -4,14 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,27 +28,32 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +64,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -71,9 +72,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.remote.ChatConversation
-import com.example.data.remote.ChatProfile
+import com.example.data.chat.DirectoryUser
+import com.example.data.chat.E2eeChatEngine
+import com.example.data.local.LocalConversationEntity
 import com.example.data.remote.ChatRepository
+import com.example.ui.components.BlockedUsersDialog
+import com.example.ui.components.ChatAvatar
+import com.example.ui.components.ChatPalette
+import com.example.ui.components.KeySecurityAndBackupDialog
+import com.example.ui.components.NewGroupChatDialog
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.theme.CourierPrimeFamily
 import kotlinx.coroutines.delay
@@ -84,746 +91,461 @@ import java.util.Locale
 
 @Composable
 fun ChatInboxScreen(
+    e2eeEngine: E2eeChatEngine?,
     chatRepository: ChatRepository,
     currentUserId: String?,
     currentUserName: String,
-    currentUserPhotoUrl: String?,
+    currentUserPhotoUrl: String,
     onSignInWithGoogle: () -> Unit,
-    onOpenConversation: (ChatConversation) -> Unit,
+    onOpenConversation: (LocalConversationEntity) -> Unit,
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
-    showBackButton: Boolean = false,
+    showBackButton: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    var isComposing by remember { mutableStateOf(false) }
-
-    BackHandler(enabled = isComposing) {
-        isComposing = false
-    }
-
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    // Keep user's searchable chat profile fresh whenever signed in
-    LaunchedEffect(currentUserId, currentUserName, currentUserPhotoUrl) {
-        if (currentUserId != null) {
-            chatRepository.upsertOwnProfile(
-                displayName = currentUserName.ifBlank { "Memory Keeper" },
-                photoUrl = currentUserPhotoUrl
-            )
-        }
-    }
+    var searchQuery by remember { mutableStateOf("") }
+    var directoryResults by remember { mutableStateOf<List<DirectoryUser>>(emptyList()) }
+    var isSearchingDirectory by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showNewGroupDialog by remember { mutableStateOf(false) }
+    var isCreatingGroup by remember { mutableStateOf(false) }
+    var showKeyBackupDialog by remember { mutableStateOf(false) }
+    var showBlockedDialog by remember { mutableStateOf(false) }
+    var isCreatingInvite by remember { mutableStateOf(false) }
 
-    val conversationsFlow = remember(currentUserId, chatRepository) {
-        if (currentUserId != null) chatRepository.observeConversations() else null
-    }
+    val conversationsFlow = remember(e2eeEngine) { e2eeEngine?.observeConversations() }
     val conversations by (conversationsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
-        ?: remember { mutableStateOf(emptyList()) })
+        ?: remember { mutableStateOf(emptyList<LocalConversationEntity>()) })
 
-    var generatedInviteLink by remember { mutableStateOf<String?>(null) }
-    var isGeneratingInvite by remember { mutableStateOf(false) }
+    val isOnline by (e2eeEngine?.isOnline?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(true) })
+    val syncStatus by (e2eeEngine?.syncStatus?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf("Encrypted locally") })
+    val pendingCount by (e2eeEngine?.observePendingOutgoingCount()?.collectAsStateWithLifecycle(initialValue = 0)
+        ?: remember { mutableStateOf(0) })
+    val blockedUids by (e2eeEngine?.blockedUids?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(emptySet<String>()) })
 
-    fun shareInviteLink(existingOrNew: Boolean = true) {
-        if (currentUserId == null) {
-            onSignInWithGoogle()
-            return
-        }
-        if (existingOrNew && !generatedInviteLink.isNullOrBlank()) {
-            launchChatInviteShareSheet(context, generatedInviteLink!!)
-            return
-        }
-        scope.launch {
-            isGeneratingInvite = true
-            val result = chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
-            isGeneratingInvite = false
-            result.onSuccess { link ->
-                generatedInviteLink = link
-                launchChatInviteShareSheet(context, link)
-            }.onFailure { err ->
-                onShowMessage("Invite Failed | ${err.message ?: "Could not create chat link."}")
-            }
+    val filteredConversations = remember(conversations, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) conversations
+        else conversations.filter {
+            it.title.lowercase().contains(q) || it.lastMessagePreview.lowercase().contains(q)
         }
     }
 
-    fun copyInviteLink() {
-        if (currentUserId == null) {
-            onSignInWithGoogle()
-            return
+    LaunchedEffect(searchQuery, e2eeEngine, currentUserId) {
+        if (e2eeEngine == null || currentUserId == null) return@LaunchedEffect
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            directoryResults = emptyList()
+            return@LaunchedEffect
         }
-        scope.launch {
-            val link = generatedInviteLink ?: run {
-                isGeneratingInvite = true
-                val created = chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
-                isGeneratingInvite = false
-                created.getOrElse { err ->
-                    onShowMessage("Invite Failed | ${err.message ?: "Could not create chat link."}")
-                    return@launch
-                }.also { generatedInviteLink = it }
-            }
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("Ticket Memories Chat Invite", link))
-        }
+        delay(220)
+        isSearchingDirectory = true
+        e2eeEngine.searchUsers(q)
+            .onSuccess { directoryResults = it }
+            .onFailure { directoryResults = emptyList() }
+        isSearchingDirectory = false
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(ChatPalette.Background)
     ) {
         PaperGrainOverlay(
             modifier = Modifier.fillMaxSize(),
-            dotColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.03f)
+            dotColor = ChatPalette.PrimaryBrown.copy(alpha = 0.025f)
         )
 
-        AnimatedContent(
-            targetState = isComposing,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "inbox_mode"
-        ) { composeMode ->
-            if (!composeMode) {
-                // INBOX LIST VIEW
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = if (showBackButton) 8.dp else 18.dp,
-                                end = 8.dp,
-                                top = 10.dp,
-                                bottom = 10.dp
-                            ),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showBackButton) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier.testTag("inbox_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = MaterialTheme.colorScheme.onBackground
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Inbox",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 4.dp)
-                        )
-                        IconButton(
-                            onClick = { isComposing = true },
-                            modifier = Modifier.testTag("inbox_new_message_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "New message",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                    if (currentUserId == null) {
-                        InboxSignedOutState(
-                            onSignInWithGoogle = onSignInWithGoogle,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else if (conversations.isEmpty()) {
-                        InboxEmptyState(
-                            isGeneratingInvite = isGeneratingInvite,
-                            onNewMessage = { isComposing = true },
-                            onInviteByLink = { shareInviteLink(existingOrNew = false) },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 116.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Subtle Pinterest-style invite banner at top of Inbox
-                            item(key = "invite_banner") {
-                                InviteByLinkCard(
-                                    inviteLink = generatedInviteLink,
-                                    isBusy = isGeneratingInvite,
-                                    onShare = { shareInviteLink(existingOrNew = true) },
-                                    onCopy = ::copyInviteLink
-                                )
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            items(conversations, key = { it.id }) { convo ->
-                                ConversationRow(
-                                    conversation = convo,
-                                    myUid = currentUserId,
-                                    onClick = { onOpenConversation(convo) }
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // NEW MESSAGE VIEW (Search people + Invite by link + Join link)
-                NewMessagePanel(
-                    chatRepository = chatRepository,
-                    currentUserId = currentUserId,
-                    currentUserName = currentUserName,
-                    currentUserPhotoUrl = currentUserPhotoUrl,
-                    inviteLink = generatedInviteLink,
-                    isGeneratingInvite = isGeneratingInvite,
-                    onSignInWithGoogle = onSignInWithGoogle,
-                    onShareInvite = { shareInviteLink(existingOrNew = false) },
-                    onCopyInvite = ::copyInviteLink,
-                    onOpenConversation = { convo ->
-                        isComposing = false
-                        onOpenConversation(convo)
-                    },
-                    onShowMessage = onShowMessage,
-                    onClose = { isComposing = false }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NewMessagePanel(
-    chatRepository: ChatRepository,
-    currentUserId: String?,
-    currentUserName: String,
-    currentUserPhotoUrl: String?,
-    inviteLink: String?,
-    isGeneratingInvite: Boolean,
-    onSignInWithGoogle: () -> Unit,
-    onShareInvite: () -> Unit,
-    onCopyInvite: () -> Unit,
-    onOpenConversation: (ChatConversation) -> Unit,
-    onShowMessage: (String) -> Unit,
-    onClose: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var people by remember { mutableStateOf<List<ChatProfile>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var isStartingChat by remember { mutableStateOf(false) }
-
-    LaunchedEffect(currentUserId, query) {
-        if (currentUserId == null) {
-            people = emptyList()
-            return@LaunchedEffect
-        }
-        isSearching = true
-        if (query.isNotBlank()) delay(220L)
-        val result = chatRepository.searchPeople(query)
-        isSearching = false
-        result.onSuccess { people = it }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.testTag("new_message_close_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Close new message",
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            Text(
-                text = "New message",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f)
-            )
-            if (isStartingChat) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .size(20.dp),
-                    strokeWidth = 2.dp
-                )
-            }
-        }
-
-        if (currentUserId == null) {
-            InboxSignedOutState(
-                onSignInWithGoogle = onSignInWithGoogle,
-                modifier = Modifier.fillMaxSize()
-            )
-            return@Column
-        }
-
-        // Search bar for people
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search people by name") },
-            leadingIcon = {
-                Icon(Icons.Outlined.Search, contentDescription = null)
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(50),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .testTag("new_message_search_input")
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 116.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Invite people to chat by link (opens directly inside Ticket Memories)
-            item(key = "invite_card") {
-                InviteByLinkCard(
-                    inviteLink = inviteLink,
-                    isBusy = isGeneratingInvite,
-                    onShare = onShareInvite,
-                    onCopy = onCopyInvite
-                )
-            }
-
-            item(key = "people_header") {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (query.isBlank()) "Suggested people" else "Search results",
-                    fontFamily = CourierPrimeFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            if (isSearching) {
-                item(key = "searching") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 28.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.4.dp)
-                    }
-                }
-            } else if (people.isEmpty()) {
-                item(key = "no_people") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = if (query.isBlank()) "No other members found yet" else "No one matched \"$query\"",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "Send an invite link above to bring friends straight into your Inbox.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(people, key = { it.userId }) { person ->
-                    PersonSearchRow(
-                        person = person,
-                        onClick = {
-                            if (!isStartingChat) {
-                                scope.launch {
-                                    isStartingChat = true
-                                    val res = chatRepository.startOrGetConversation(
-                                        peerUid = person.userId,
-                                        peerName = person.displayName,
-                                        peerPhotoUrl = person.photoUrl,
-                                        myName = currentUserName,
-                                        myPhotoUrl = currentUserPhotoUrl
-                                    )
-                                    isStartingChat = false
-                                    res.onSuccess(onOpenConversation)
-                                        .onFailure { err ->
-                                            onShowMessage("Chat Error | ${err.message ?: "Could not open conversation."}")
-                                        }
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InviteByLinkCard(
-    inviteLink: String?,
-    isBusy: Boolean,
-    onShare: () -> Unit,
-    onCopy: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("invite_by_link_card")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Vintage Header
+            Row(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Link,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Invite friends by link",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = inviteLink ?: "Share a personal link so friends can message you",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(
-                onClick = onCopy,
-                enabled = !isBusy,
-                modifier = Modifier.testTag("copy_chat_invite_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = "Copy invite link",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
-                onClick = onShare,
-                enabled = !isBusy,
-                modifier = Modifier.testTag("share_chat_invite_button")
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.Share,
-                        contentDescription = "Share invite link",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (showBackButton) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("inbox_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ChatPalette.PrimaryBrown
+                        )
+                    }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConversationRow(
-    conversation: ChatConversation,
-    myUid: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag("conversation_row_${conversation.id}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MonogramAvatar(name = conversation.peerName, seedKey = conversation.peerUid)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = if (showBackButton) 4.dp else 8.dp)
                 ) {
                     Text(
-                        text = conversation.peerName,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onBackground,
+                        text = "Letters & Chat",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ChatPalette.PrimaryBrown,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = formatChatTimestamp(conversation.lastMessageAtMs),
-                        fontFamily = CourierPrimeFamily,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (currentUserId != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (isOnline) Icons.Outlined.Lock else Icons.Outlined.WifiOff,
+                                contentDescription = null,
+                                tint = if (isOnline) ChatPalette.VerifiedSage else ChatPalette.WarningTerracotta,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (pendingCount > 0) "$syncStatus · $pendingCount queued" else syncStatus,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ChatPalette.SecondaryBrown,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.height(3.dp))
-                val preview = when {
-                    conversation.lastMessageText.isBlank() -> "Say hello 👋"
-                    conversation.lastSenderUid == myUid -> "You: ${conversation.lastMessageText}"
-                    else -> conversation.lastMessageText
+
+                if (currentUserId != null && e2eeEngine != null) {
+                    IconButton(
+                        onClick = {
+                            if (!isCreatingInvite) {
+                                isCreatingInvite = true
+                                scope.launch {
+                                    chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
+                                        .onSuccess { inviteLink ->
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("Invite Link", inviteLink))
+                                            val share = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(
+                                                    Intent.EXTRA_TEXT,
+                                                    "Join me in encrypted chat on Ticket Memories: $inviteLink"
+                                                )
+                                            }
+                                            context.startActivity(Intent.createChooser(share, "Share Invite Link"))
+                                        }
+                                        .onFailure { onShowMessage("Could not create invite link right now.") }
+                                    isCreatingInvite = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("inbox_invite_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = "Share chat invite link",
+                            tint = ChatPalette.PrimaryBrown
+                        )
+                    }
+
+                    Box {
+                        IconButton(
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier.testTag("inbox_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = "More chat options",
+                                tint = ChatPalette.PrimaryBrown
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            containerColor = ChatPalette.Background
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("New encrypted group", color = ChatPalette.PrimaryBrown) },
+                                leadingIcon = { Icon(Icons.Outlined.GroupAdd, contentDescription = null, tint = ChatPalette.PrimaryBrown) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    scope.launch {
+                                        e2eeEngine.searchUsers("").onSuccess { directoryResults = it }
+                                        showNewGroupDialog = true
+                                    }
+                                },
+                                modifier = Modifier.testTag("menu_new_group")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Encryption keys & backup", color = ChatPalette.PrimaryBrown) },
+                                leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null, tint = ChatPalette.PrimaryBrown) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showKeyBackupDialog = true
+                                },
+                                modifier = Modifier.testTag("menu_key_backup")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Blocked users (${blockedUids.size})", color = ChatPalette.PrimaryBrown) },
+                                leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null, tint = ChatPalette.PrimaryBrown) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showBlockedDialog = true
+                                },
+                                modifier = Modifier.testTag("menu_blocked_users")
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = preview,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-        }
-    }
-}
 
-@Composable
-private fun PersonSearchRow(
-    person: ChatProfile,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("search_person_${person.userId}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MonogramAvatar(name = person.displayName, seedKey = person.userId)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = person.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Tap to start chatting",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                contentDescription = "Message ${person.displayName}",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-@Composable
-internal fun MonogramAvatar(
-    name: String,
-    seedKey: String,
-    sizeDp: Int = 44
-) {
-    val palette = listOf(
-        Color(0xFFD4A373),
-        Color(0xFFB56576),
-        Color(0xFF6D8B74),
-        Color(0xFF5C6B73),
-        Color(0xFFC97C5D),
-        Color(0xFF8C6D62)
-    )
-    val bg = palette[(seedKey.hashCode().let { if (it < 0) -it else it }) % palette.size]
-    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-    Box(
-        modifier = Modifier
-            .size(sizeDp.dp)
-            .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = initial,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = Color.White
-        )
-    }
-}
-
-@Composable
-private fun InboxEmptyState(
-    isGeneratingInvite: Boolean,
-    onNewMessage: () -> Unit,
-    onInviteByLink: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.size(72.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.ChatBubbleOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "No messages yet",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Tap the pencil icon to search for friends or share an invite link to start a conversation.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(22.dp))
-        Button(
-            onClick = onNewMessage,
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ),
-            modifier = Modifier.testTag("inbox_empty_new_message_button")
-        ) {
-            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("New message")
-        }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onInviteByLink,
-            enabled = !isGeneratingInvite,
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.testTag("inbox_empty_invite_button")
-        ) {
-            if (isGeneratingInvite) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (currentUserId == null || e2eeEngine == null) {
+                SignedOutChatState(onSignInWithGoogle = onSignInWithGoogle)
             } else {
-                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                // Search Bar
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text("Search chats or find friends…", color = ChatPalette.MutedBrown, fontSize = 14.sp)
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = ChatPalette.SecondaryBrown)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = ChatPalette.SecondaryBrown)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ChatPalette.PrimaryBrown,
+                        unfocusedBorderColor = ChatPalette.SubtleBorder,
+                        focusedContainerColor = ChatPalette.CardCream,
+                        unfocusedContainerColor = ChatPalette.CardCream,
+                        focusedTextColor = ChatPalette.PrimaryBrown,
+                        unfocusedTextColor = ChatPalette.PrimaryBrown,
+                        cursorColor = ChatPalette.PrimaryBrown
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("inbox_search_input")
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                // Signal E2EE status pill
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ChatPalette.CardCream,
+                    border = BorderStroke(1.dp, ChatPalette.SoftDivider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Shield,
+                            contentDescription = null,
+                            tint = ChatPalette.VerifiedSage,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Secured with Signal Protocol (PQXDH + Double Ratchet). Messages stay only on your devices after delivery.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ChatPalette.SecondaryBrown,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = 110.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Search directory results when typing
+                    if (searchQuery.trim().isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "PEOPLE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ChatPalette.MutedBrown,
+                                letterSpacing = 1.sp,
+                                modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp)
+                            )
+                        }
+                        if (isSearchingDirectory) {
+                            item {
+                                Box(modifier = Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = ChatPalette.PrimaryBrown, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                        } else if (directoryResults.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "No matching friends found.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ChatPalette.MutedBrown,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                                )
+                            }
+                        } else {
+                            items(directoryResults, key = { "dir_${it.userId}" }) { user ->
+                                DirectoryUserCard(
+                                    user = user,
+                                    onClick = {
+                                        scope.launch {
+                                            e2eeEngine.startDirectConversation(user.userId, user.displayName, user.photoUrl)
+                                                .onSuccess { conv ->
+                                                    searchQuery = ""
+                                                    onOpenConversation(conv)
+                                                }
+                                                .onFailure { onShowMessage(it.message ?: "Could not open chat.") }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        item {
+                            HorizontalDivider(color = ChatPalette.SoftDivider, modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                    }
+
+                    // Active local conversations
+                    if (filteredConversations.isEmpty()) {
+                        item {
+                            EmptyInboxCard(
+                                onNewGroup = {
+                                    scope.launch {
+                                        e2eeEngine.searchUsers("").onSuccess { directoryResults = it }
+                                        showNewGroupDialog = true
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        items(filteredConversations, key = { it.id }) { convo ->
+                            ConversationRowCard(
+                                conversation = convo,
+                                onClick = { onOpenConversation(convo) }
+                            )
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            Text("Invite by link")
         }
+
+        // New Encrypted Group FAB
+        if (currentUserId != null && e2eeEngine != null) {
+            FloatingActionButton(
+                onClick = {
+                    scope.launch {
+                        e2eeEngine.searchUsers("").onSuccess { directoryResults = it }
+                        showNewGroupDialog = true
+                    }
+                },
+                containerColor = ChatPalette.PrimaryBrown,
+                contentColor = ChatPalette.Background,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 96.dp)
+                    .testTag("inbox_new_group_fab")
+            ) {
+                Icon(Icons.Outlined.GroupAdd, contentDescription = "Start new encrypted group")
+            }
+        }
+    }
+
+    if (showNewGroupDialog && e2eeEngine != null) {
+        NewGroupChatDialog(
+            directoryUsers = directoryResults,
+            isCreating = isCreatingGroup,
+            onCreate = { title, members ->
+                isCreatingGroup = true
+                scope.launch {
+                    e2eeEngine.createGroup(title, members)
+                        .onSuccess { conv ->
+                            showNewGroupDialog = false
+                            onOpenConversation(conv)
+                        }
+                        .onFailure { onShowMessage(it.message ?: "Could not create group.") }
+                    isCreatingGroup = false
+                }
+            },
+            onDismiss = { showNewGroupDialog = false }
+        )
+    }
+
+    if (showKeyBackupDialog && e2eeEngine != null) {
+        KeySecurityAndBackupDialog(
+            onExportBackup = { pass, cb -> scope.launch { cb(e2eeEngine.exportEncryptedBackup(pass)) } },
+            onImportBackup = { json, pass, cb -> scope.launch { cb(e2eeEngine.importEncryptedBackup(json, pass)) } },
+            onRotateKeys = { cb -> scope.launch { cb(e2eeEngine.rotateSignedPreKeyNow()) } },
+            onDismiss = { showKeyBackupDialog = false }
+        )
+    }
+
+    if (showBlockedDialog && e2eeEngine != null) {
+        BlockedUsersDialog(
+            blockedUids = blockedUids,
+            onUnblock = { uid -> scope.launch { e2eeEngine.unblockPeer(uid) } },
+            onDismiss = { showBlockedDialog = false }
+        )
     }
 }
 
 @Composable
-private fun InboxSignedOutState(
-    onSignInWithGoogle: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun SignedOutChatState(onSignInWithGoogle: () -> Unit) {
     Column(
-        modifier = modifier.padding(horizontal = 32.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.size(72.dp)
+            color = ChatPalette.CardCream,
+            border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+            modifier = Modifier.size(84.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                    imageVector = Icons.Outlined.Lock,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(34.dp)
+                    tint = ChatPalette.PrimaryBrown,
+                    modifier = Modifier.size(36.dp)
                 )
             }
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "Sign in to chat",
+            text = "Private Encrypted Letters",
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = ChatPalette.PrimaryBrown,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "Sign in with Google so friends can find you, open your invite links, and message you in real time.",
+            text = "Sign in with Google to exchange Signal-encrypted messages, photos, and memory tickets with friends.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = ChatPalette.SecondaryBrown,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(22.dp))
@@ -831,35 +553,275 @@ private fun InboxSignedOutState(
             onClick = onSignInWithGoogle,
             shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                containerColor = ChatPalette.PrimaryBrown,
+                contentColor = ChatPalette.Background
             ),
-            modifier = Modifier.testTag("inbox_signin_button")
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("inbox_signin_button")
         ) {
-            Text("Sign in with Google")
+            Text("Sign in with Google", fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
-private fun launchChatInviteShareSheet(context: Context, link: String) {
-    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Chat with me on Ticket Memories")
-        putExtra(
-            Intent.EXTRA_TEXT,
-            "Let's share memories and chat on Ticket Memories! Open this invite link:\n$link"
-        )
+@Composable
+private fun EmptyInboxCard(onNewGroup: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = ChatPalette.CardCream,
+        border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = ChatPalette.SecondaryBrown,
+                modifier = Modifier.size(30.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Your encrypted inbox is quiet",
+                style = MaterialTheme.typography.titleMedium,
+                color = ChatPalette.PrimaryBrown,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Search for a friend above, share your invite link, or start a Memory Circle group.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ChatPalette.SecondaryBrown,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onNewGroup,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ChatPalette.PrimaryBrown,
+                    contentColor = ChatPalette.Background
+                ),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text("Start a Group")
+            }
+        }
     }
-    context.startActivity(Intent.createChooser(shareIntent, "Invite to chat"))
 }
 
-private fun formatChatTimestamp(epochMs: Long): String {
+@Composable
+private fun DirectoryUserCard(
+    user: DirectoryUser,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ChatPalette.CardSoft,
+        border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("directory_user_${user.userId}")
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChatAvatar(
+                name = user.displayName,
+                photoUrl = user.photoUrl,
+                sizeDp = 44
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = user.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ChatPalette.PrimaryBrown,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (user.hasKeyBundle) "Encrypted key ready" else "Awaiting first sign-in to chat",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (user.hasKeyBundle) ChatPalette.VerifiedSage else ChatPalette.SecondaryBrown
+                )
+            }
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = ChatPalette.SecondaryBrown,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConversationRowCard(
+    conversation: LocalConversationEntity,
+    onClick: () -> Unit
+) {
+    val isTyping = conversation.typingUserName.isNotBlank() &&
+        (System.currentTimeMillis() - conversation.typingUpdatedMs < 7_000L)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ChatPalette.CardCream,
+        border = BorderStroke(1.dp, ChatPalette.SoftDivider),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("conversation_item_${conversation.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box {
+                if (conversation.isGroup) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ChatPalette.SecondaryBrown,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Outlined.Groups,
+                                contentDescription = "${conversation.title} group",
+                                tint = ChatPalette.Background,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                } else {
+                    ChatAvatar(
+                        name = conversation.title,
+                        photoUrl = conversation.peerPhotoUrl,
+                        sizeDp = 48
+                    )
+                }
+                if (!conversation.isGroup && conversation.peerOnline) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(ChatPalette.Background)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(ChatPalette.OnlineDot)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = conversation.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold
+                        ),
+                        color = ChatPalette.PrimaryBrown,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (conversation.isVerified) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.Outlined.VerifiedUser,
+                            contentDescription = "Safety number verified",
+                            tint = ChatPalette.VerifiedSage,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                AnimatedVisibility(visible = isTyping, enter = fadeIn(), exit = fadeOut()) {
+                    Text(
+                        text = "${conversation.typingUserName} is typing…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ChatPalette.VerifiedSage,
+                        maxLines = 1
+                    )
+                }
+                if (!isTyping) {
+                    Text(
+                        text = when {
+                            conversation.isBlocked -> "Blocked"
+                            conversation.identityChanged -> "Security key changed — tap to verify"
+                            conversation.lastMessagePreview.isNotBlank() -> conversation.lastMessagePreview
+                            else -> "End-to-end encrypted chat"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            conversation.identityChanged -> ChatPalette.WarningTerracotta
+                            conversation.unreadCount > 0 -> ChatPalette.PrimaryBrown
+                            else -> ChatPalette.SecondaryBrown
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = formatInboxTime(conversation.lastMessageAtMs),
+                    fontFamily = CourierPrimeFamily,
+                    fontSize = 10.sp,
+                    color = ChatPalette.MutedBrown
+                )
+                Spacer(Modifier.height(6.dp))
+                if (conversation.unreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(ChatPalette.UnreadBadge)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString(),
+                            color = ChatPalette.Background,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = "Encrypted",
+                        tint = ChatPalette.MutedBrown.copy(alpha = 0.7f),
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatInboxTime(epochMs: Long): String {
     if (epochMs <= 0L) return ""
     val now = System.currentTimeMillis()
     val diff = (now - epochMs).coerceAtLeast(0L)
     return when {
         diff < 60_000L -> "Now"
-        diff < 3_600_000L -> "${diff / 60_000L}m"
         diff < 86_400_000L -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(epochMs))
         else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochMs))
     }

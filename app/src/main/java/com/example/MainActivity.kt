@@ -33,6 +33,7 @@ class MainActivity : FragmentActivity() {
     private val pendingGiftId = mutableStateOf<String?>(null)
     private val pendingChatInviteCode = mutableStateOf<String?>(null)
     private val pendingSharedText = mutableStateOf<String?>(null)
+    private val pendingOpenConversationId = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +47,7 @@ class MainActivity : FragmentActivity() {
             val giftId by pendingGiftId
             val chatInviteCode by pendingChatInviteCode
             val sharedText by pendingSharedText
+            val openConversationId by pendingOpenConversationId
             AppRoot(
                 pendingOpenTicketId = deepLinkTicketId,
                 onClearPendingOpenTicketId = { pendingOpenTicketId.value = null },
@@ -58,7 +60,9 @@ class MainActivity : FragmentActivity() {
                 pendingChatInviteCode = chatInviteCode,
                 onClearPendingChatInviteCode = { pendingChatInviteCode.value = null },
                 pendingSharedText = sharedText,
-                onClearPendingSharedText = { pendingSharedText.value = null }
+                onClearPendingSharedText = { pendingSharedText.value = null },
+                pendingOpenConversationId = openConversationId,
+                onClearPendingOpenConversationId = { pendingOpenConversationId.value = null }
             )
         }
     }
@@ -70,6 +74,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun readWidgetExtras(intent: Intent?) {
+        val convoId = intent?.getStringExtra(com.example.notifications.AnniversaryReminderManager.EXTRA_OPEN_CONVERSATION_ID)
+        if (!convoId.isNullOrBlank()) {
+            pendingOpenConversationId.value = convoId
+            intent.removeExtra(com.example.notifications.AnniversaryReminderManager.EXTRA_OPEN_CONVERSATION_ID)
+        }
         val ticketId = intent?.getLongExtra(FavoriteTicketWidgetProvider.EXTRA_OPEN_TICKET_ID, -1L) ?: -1L
         if (ticketId > 0L) {
             pendingOpenTicketId.value = ticketId
@@ -150,7 +159,9 @@ private fun AppRoot(
     pendingChatInviteCode: String?,
     onClearPendingChatInviteCode: () -> Unit,
     pendingSharedText: String?,
-    onClearPendingSharedText: () -> Unit
+    onClearPendingSharedText: () -> Unit,
+    pendingOpenConversationId: String?,
+    onClearPendingOpenConversationId: () -> Unit
 ) {
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -246,6 +257,8 @@ private fun AppRoot(
         onClearPendingChatInviteCode = onClearPendingChatInviteCode,
         pendingSharedText = pendingSharedText,
         onClearPendingSharedText = onClearPendingSharedText,
+        pendingOpenConversationId = pendingOpenConversationId,
+        onClearPendingOpenConversationId = onClearPendingOpenConversationId,
         onClearAuthError = { authErrorMessage = null },
         onProfileOpened = { onAuthenticated ->
             launchGooglePopupForProfile(onAuthenticated)

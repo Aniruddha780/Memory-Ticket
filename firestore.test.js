@@ -362,3 +362,134 @@ test("Ticket code registry enforces globally unique 12-char alphanumeric IDs and
   await assertSucceeds(aliceDb.collection("ticketCodes").doc(code).delete());
 });
 
+test("E2EE key bundles accept public keys only and reject private keys or cross-user edits", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  const bundle = {
+    userId: ALICE_UID,
+    deviceId: 1,
+    registrationId: 1234,
+    identityKeyBase64: "A".repeat(44),
+    signedPreKeyId: 1,
+    signedPreKeyBase64: "B".repeat(44),
+    signedPreKeySigBase64: "C".repeat(88),
+    kyberPreKeyId: 1,
+    kyberPreKeyBase64: "K".repeat(1200),
+    kyberPreKeySigBase64: "S".repeat(88),
+    displayName: "Alice",
+    photoUrl: "",
+    online: true,
+    lastSeenAt: ts,
+    updatedAt: ts,
+  };
+
+  const ref = aliceDb.collection("userKeyBundles").doc(ALICE_UID).collection("devices").doc("1");
+  await assertFails(unauthDb.collection("userKeyBundles").doc(ALICE_UID).collection("devices").doc("1").get());
+  await assertFails(bobDb.collection("userKeyBundles").doc(ALICE_UID).collection("devices").doc("1").set(bundle));
+  await assertFails(ref.set({ ...bundle, privateKeyBase64: "SECRET_SHOULD_FAIL" }));
+  await assertSucceeds(ref.set(bundle));
+  await assertSucceeds(bobDb.collection("userKeyBundles").doc(ALICE_UID).collection("devices").doc("1").get());
+
+  // One-time prekeys: owner creates, peer can claim (delete) once, nobody can mutate
+  const otpkRef = ref.collection("oneTimePreKeys").doc("1");
+  await assertSucceeds(otpkRef.set({ preKeyId: 1, publicKeyBase64: "P".repeat(44), createdAt: ts }));
+  await assertFails(bobDb.collection("userKeyBundles").doc(ALICE_UID).collection("devices").doc("1").collection("oneTimePreKeys").doc("1").update({ publicKeyBase64: "X".repeat(44) }));
+  await assertSucceeds(bobDb.collection("userKeyBundles").doc(ALICE_UID).collection("devices").doc("1").collection("oneTimePreKeys").doc("1").delete());
+});
+
+test("E2EE pending envelopes enforce strict recipient-only read/delete and reject plaintext", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const malloryDb = testEnv.authenticatedContext("mallory_789").firestore();
+  const ts = new Date(Date.now() - 2000);
+  const exp = new Date(Date.now() + 86400000);
+
+  const envDoc = {
+    envelopeId: "env_001",
+    conversationId: `${ALICE_UID}_${BOB_UID}`,
+    senderUid: ALICE_UID,
+    senderDeviceId: 1,
+    recipientUid: BOB_UID,
+    recipientDeviceId: 1,
+    envelopeKind: "SIGNAL_PREKEY",
+    ciphertextBase64: "M".repeat(64),
+    createdAt: ts,
+    expiresAt: exp,
+  };
+
+  // Plaintext shadow field MUST be rejected
+  await assertFails(aliceDb.collection("e2eePendingEnvelopes").doc("env_001").set({ ...envDoc, text: "secret" }));
+  // Spoofed sender MUST be rejected
+  await assertFails(malloryDb.collection("e2eePendingEnvelopes").doc("env_001").set(envDoc));
+  // Valid upload by Alice to Bob
+  await assertSucceeds(aliceDb.collection("e2eePendingEnvelopes").doc("env_001").set(envDoc));
+  // Neither Alice (sender) nor Mallory can read or delete Bob's pending envelope
+  await assertFails(aliceDb.collection("e2eePendingEnvelopes").doc("env_001").get());
+  await assertFails(malloryDb.collection("e2eePendingEnvelopes").doc("env_001").get());
+  await assertFails(aliceDb.collection("e2eePendingEnvelopes").doc("env_001").delete());
+  // Bob (recipient) cannot mutate ciphertext, CAN read, list own, and delete post-commit
+  await assertFails(bobDb.collection("e2eePendingEnvelopes").doc("env_001").update({ ciphertextBase64: "Z".repeat(64) }));
+  await assertSucceeds(bobDb.collection("e2eePendingEnvelopes").doc("env_001").get());
+  await assertSucceeds(bobDb.collection("e2eePendingEnvelopes").where("recipientUid", "==", BOB_UID).get());
+  await assertSucceeds(bobDb.collection("e2eePendingEnvelopes").doc("env_001").delete());
+});
+
+test("E2EE conversations, attachments, blocks, reports, and push tokens enforce strict access control", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const malloryDb = testEnv.authenticatedContext("mallory_789").firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  // Conversation metadata (no plaintext allowed)
+  const conv = {
+    id: "grp_001",
+    isGroup: true,
+    title: "Trip Crew",
+    memberUids: [ALICE_UID, BOB_UID],
+    adminUids: [ALICE_UID],
+    memberNames: { [ALICE_UID]: "Alice", [BOB_UID]: "Bob" },
+    distributionId: "11111111-1111-1111-1111-111111111111",
+    disappearingSeconds: 0,
+    typingUid: "",
+    typingName: "",
+    typingAt: ts,
+    lastActivityAt: ts,
+    createdBy: ALICE_UID,
+    createdAt: ts,
+  };
+  await assertFails(aliceDb.collection("e2eeConversations").doc("grp_001").set({ ...conv, lastMessageText: "hi" }));
+  await assertSucceeds(aliceDb.collection("e2eeConversations").doc("grp_001").set(conv));
+  await assertFails(malloryDb.collection("e2eeConversations").doc("grp_001").get());
+  await assertSucceeds(bobDb.collection("e2eeConversations").doc("grp_001").update({ typingUid: BOB_UID, typingName: "Bob", typingAt: ts, lastActivityAt: ts }));
+  await assertFails(bobDb.collection("e2eeConversations").doc("grp_001").update({ title: "Hijacked" }));
+  await assertSucceeds(aliceDb.collection("e2eeConversations").doc("grp_001").update({ title: "Road Trip Crew" }));
+
+  // Encrypted attachment cleanup flow
+  const att = {
+    attachmentId: "att_001",
+    senderUid: ALICE_UID,
+    pendingUids: [BOB_UID],
+    ciphertextBase64: "E".repeat(120),
+    sha256Hex: "a".repeat(64),
+    byteLength: 88,
+    createdAt: ts,
+  };
+  await assertSucceeds(aliceDb.collection("e2eeAttachments").doc("att_001").set(att));
+  await assertFails(malloryDb.collection("e2eeAttachments").doc("att_001").get());
+  await assertFails(bobDb.collection("e2eeAttachments").get());
+  await assertSucceeds(bobDb.collection("e2eeAttachments").doc("att_001").get());
+  await assertSucceeds(bobDb.collection("e2eeAttachments").doc("att_001").delete());
+
+  // Blocks (owner-only) & Reports (write-only)
+  await assertSucceeds(aliceDb.collection("e2eeUserControls").doc(ALICE_UID).collection("blocked").doc(BOB_UID).set({ blockedUid: BOB_UID, reason: "Spam", createdAt: ts }));
+  await assertFails(bobDb.collection("e2eeUserControls").doc(ALICE_UID).collection("blocked").doc(BOB_UID).get());
+  await assertSucceeds(aliceDb.collection("e2eeReports").doc("rep_001").set({ reporterUid: ALICE_UID, reportedUid: BOB_UID, conversationId: "grp_001", reason: "Abuse", createdAt: ts }));
+  await assertFails(aliceDb.collection("e2eeReports").doc("rep_001").get());
+
+  // Device token registration (owner-only)
+  await assertSucceeds(aliceDb.collection("e2eeDeviceTokens").doc(ALICE_UID).collection("devices").doc("1").set({ userId: ALICE_UID, deviceId: "1", token: "fcm_token_placeholder", platform: "ANDROID", updatedAt: ts }));
+  await assertFails(bobDb.collection("e2eeDeviceTokens").doc(ALICE_UID).collection("devices").doc("1").get());
+});

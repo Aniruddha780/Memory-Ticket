@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -8,39 +11,37 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.PlayCircleOutline
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -57,554 +58,548 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.remote.ChatConversation
-import com.example.data.remote.ChatProfile
-import com.example.data.remote.ChatRepository
-import kotlinx.coroutines.delay
+import com.example.data.chat.E2eeChatEngine
+import com.example.data.local.LocalConversationEntity
 import kotlinx.coroutines.launch
 
-private val WEB_URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
-
-internal fun extractFirstWebUrl(text: String): String? =
-    WEB_URL_REGEX.find(text)?.value?.trimEnd('.', ',', ')', ']', ';')
-
-internal fun isReelOrShortVideoUrl(url: String): Boolean {
-    val lower = url.lowercase()
-    return lower.contains("instagram.com/reel") ||
-        lower.contains("instagram.com/reels") ||
-        lower.contains("youtube.com/shorts") ||
-        lower.contains("youtu.be/") ||
-        lower.contains("tiktok.com/") ||
-        lower.contains("facebook.com/reel") ||
-        lower.contains("fb.watch/")
-}
-
 /**
- * In-app destination picker shown when tapping Share so users can send directly to Chat
- * or hand off to other apps on the phone.
+ * Instagram-style bottom share sheet styled in the vintage cream & brown Ticket Memories palette.
+ * Shows your chat/invited people FIRST in a horizontal avatar row (supporting multi-select +
+ * Signal-encrypted direct send), followed directly underneath by action buttons (Copy, Other Apps, More).
  */
-@Composable
-fun ShareDestinationChoiceDialog(
-    title: String = "Share",
-    subtitle: String = "Send inside Ticket Memories chat or share to another app.",
-    onSendInChat: () -> Unit,
-    onShareToOtherApps: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("share_destination_dialog")
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("share_destination_close")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close share options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(2.dp))
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            onDismiss()
-                            onSendInChat()
-                        }
-                        .testTag("share_choice_send_in_chat")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChatBubbleOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Send in Chat",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = "Pick a friend and message straight in Chat",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            onDismiss()
-                            onShareToOtherApps()
-                        }
-                        .testTag("share_choice_other_apps")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Other apps",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = "Share via Instagram, WhatsApp, email, and more",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Dialog for sending text, Reels links, web URLs, or ticket content straight to any Chat conversation.
- * Used both when other phone apps share into Ticket Memories (ACTION_SEND) and for in-app sharing.
- */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShareToChatDialog(
     initialText: String,
-    chatRepository: ChatRepository,
+    e2eeEngine: E2eeChatEngine?,
     currentUserId: String?,
-    currentUserName: String,
-    currentUserPhotoUrl: String?,
     onSignInWithGoogle: () -> Unit,
-    onSentToConversation: (ChatConversation) -> Unit,
-    onDismiss: () -> Unit
+    onSentToConversation: (LocalConversationEntity) -> Unit,
+    onDismiss: () -> Unit,
+    title: String = "Share",
+    subtitle: String = "Send encrypted to a friend first, or share to other apps.",
+    onShareToOtherApps: ((String) -> Unit)? = null,
+    onShowToast: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var messageText by remember(initialText) { mutableStateOf(initialText) }
-    var searchQuery by remember { mutableStateOf("") }
-    var people by remember { mutableStateOf<List<ChatProfile>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var sendingTargetId by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isSending by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
 
-    val conversationsFlow = remember(currentUserId, chatRepository) {
-        if (currentUserId != null) chatRepository.observeConversations() else null
-    }
+    val conversationsFlow = remember(e2eeEngine) { e2eeEngine?.observeConversations() }
     val conversations by (conversationsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
-        ?: remember { mutableStateOf(emptyList()) })
+        ?: remember { mutableStateOf(emptyList<LocalConversationEntity>()) })
 
-    LaunchedEffect(currentUserId, currentUserName, currentUserPhotoUrl) {
-        if (currentUserId != null) {
-            chatRepository.upsertOwnProfile(
-                displayName = currentUserName.ifBlank { "Memory Keeper" },
-                photoUrl = currentUserPhotoUrl
-            )
-        }
-    }
-
-    LaunchedEffect(currentUserId, searchQuery) {
-        if (currentUserId == null) {
-            people = emptyList()
-            return@LaunchedEffect
-        }
-        isSearching = true
-        if (searchQuery.isNotBlank()) delay(200L)
-        chatRepository.searchPeople(searchQuery)
-            .onSuccess { people = it }
-        isSearching = false
-    }
-
-    val detectedUrl = remember(messageText) { extractFirstWebUrl(messageText) }
-    val isReel = remember(detectedUrl) { detectedUrl != null && isReelOrShortVideoUrl(detectedUrl) }
-
-    val existingPeerUids = remember(conversations) { conversations.map { it.peerUid }.toSet() }
-    val filteredConversations = remember(conversations, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) conversations
-        else conversations.filter { it.peerName.lowercase().contains(q) }
-    }
-    val additionalPeople = remember(people, existingPeerUids) {
-        people.filter { it.userId !in existingPeerUids }
-    }
-
-    fun sendToExistingConversation(convo: ChatConversation) {
-        val text = messageText.trim()
-        if (text.isEmpty() || sendingTargetId != null) return
-        errorMessage = null
-        sendingTargetId = convo.id
-        scope.launch {
-            val res = chatRepository.sendMessage(
-                conversation = convo,
-                text = text,
-                myName = currentUserName,
-                myPhotoUrl = currentUserPhotoUrl
-            )
-            sendingTargetId = null
-            res.onSuccess {
-                onSentToConversation(convo)
-            }.onFailure { err ->
-                errorMessage = err.message ?: "Could not send message right now."
+    val openSystemShare: () -> Unit = {
+        if (onShareToOtherApps != null) {
+            onShareToOtherApps(messageText)
+        } else {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, messageText)
             }
+            context.startActivity(Intent.createChooser(intent, "Share"))
         }
     }
 
-    fun sendToProfile(person: ChatProfile) {
-        val text = messageText.trim()
-        if (text.isEmpty() || sendingTargetId != null) return
-        errorMessage = null
-        sendingTargetId = person.userId
-        scope.launch {
-            val convoRes = chatRepository.startOrGetConversation(
-                peerUid = person.userId,
-                peerName = person.displayName,
-                peerPhotoUrl = person.photoUrl,
-                myName = currentUserName,
-                myPhotoUrl = currentUserPhotoUrl
-            )
-            val convo = convoRes.getOrElse { err ->
-                sendingTargetId = null
-                errorMessage = err.message ?: "Could not start chat."
-                return@launch
-            }
-            val sendRes = chatRepository.sendMessage(
-                conversation = convo,
-                text = text,
-                myName = currentUserName,
-                myPhotoUrl = currentUserPhotoUrl
-            )
-            sendingTargetId = null
-            sendRes.onSuccess {
-                onSentToConversation(convo)
-            }.onFailure { err ->
-                errorMessage = err.message ?: "Could not send message right now."
-            }
-        }
+    val copyToClipboard: () -> Unit = {
+        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cb.setPrimaryClip(ClipData.newPlainText("Shared note", messageText))
+        onShowToast?.invoke("Copied | Ready to paste anywhere.")
+        onDismiss()
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ModalBottomSheet(
+        onDismissRequest = { if (!isSending) onDismiss() },
+        sheetState = sheetState,
+        containerColor = ChatPalette.Background,
+        contentColor = ChatPalette.PrimaryBrown,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        modifier = Modifier.testTag("instagram_share_sheet")
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 12.dp,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .heightIn(max = 680.dp)
-                .testTag("share_to_chat_dialog")
+                .padding(bottom = 28.dp)
         ) {
+            // Header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(horizontal = 20.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("share_to_chat_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
                     Text(
-                        text = "Send to Chat",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f)
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ChatPalette.PrimaryBrown
                     )
-                    IconButton(
-                        onClick = {
-                            val text = messageText.trim()
-                            if (text.isNotEmpty()) {
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, text)
-                                }
-                                runCatching {
-                                    context.startActivity(Intent.createChooser(send, "Share to other apps"))
-                                }
-                            }
-                        },
-                        modifier = Modifier.testTag("share_to_chat_external_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Share,
-                            contentDescription = "Share to other apps",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = "End-to-end encrypted",
+                        tint = ChatPalette.VerifiedSage,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ChatPalette.SecondaryBrown
+                )
+            }
 
-                // Detected Reel / Link preview badge
-                if (detectedUrl != null) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isReel) Icons.Outlined.PlayCircleOutline else Icons.Outlined.Link,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (isReel) "Reel / Video Link · $detectedUrl" else detectedUrl,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+            Spacer(Modifier.height(14.dp))
 
-                OutlinedTextField(
-                    value = messageText,
-                    onValueChange = { messageText = it },
-                    label = { Text("Message or link") },
-                    maxLines = 4,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
+            // SECTION 1 (FIRST): People in your chat / invited list — Instagram-style horizontal avatars
+            if (currentUserId == null || e2eeEngine == null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ChatPalette.CardCream,
+                    border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("share_to_chat_message_input")
-                )
-
-                errorMessage?.let { err ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
-
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                Spacer(Modifier.height(10.dp))
-
-                if (currentUserId == null) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 20.dp, horizontal = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Sign in to send in Chat",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Your shared text or link stays ready while you sign in with Google.",
+                            text = "Sign in to see your invited friends and send privately.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            color = ChatPalette.SecondaryBrown,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(Modifier.height(14.dp))
                         Button(
                             onClick = onSignInWithGoogle,
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                containerColor = ChatPalette.PrimaryBrown,
+                                contentColor = ChatPalette.Background
                             ),
-                            modifier = Modifier.testTag("share_to_chat_signin_button")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("share_signin_button")
                         ) {
-                            Text("Sign in with Google")
+                            Text("Sign in")
                         }
                     }
+                }
+            } else {
+                Text(
+                    text = "SEND TO PEOPLE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = ChatPalette.MutedBrown,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+
+                if (conversations.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ChatPalette.CardCream,
+                        border = BorderStroke(1.dp, ChatPalette.SoftDivider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        Text(
+                            text = "No friends in your chat list yet. Invite someone from Chat to see them right here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ChatPalette.SecondaryBrown,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
                 } else {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search chats or people") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        singleLine = true,
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("share_people_row")
+                    ) {
+                        items(conversations, key = { it.id }) { convo ->
+                            val isSelected = convo.id in selectedIds
+                            ShareContactAvatarItem(
+                                conversation = convo,
+                                isSelected = isSelected,
+                                onClick = {
+                                    selectedIds = if (isSelected) selectedIds - convo.id else selectedIds + convo.id
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Inline message editor + Send button when at least one person is picked
+                if (selectedIds.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        VintageOutlinedTextField(
+                            value = messageText,
+                            onValueChange = { messageText = it },
+                            label = "Add a message",
+                            singleLine = false,
+                            maxLines = 3,
+                            modifier = Modifier.testTag("share_message_input")
+                        )
+                        Button(
+                            enabled = !isSending && messageText.isNotBlank(),
+                            onClick = {
+                                val targets = conversations.filter { it.id in selectedIds }
+                                if (targets.isEmpty()) return@Button
+                                isSending = true
+                                errorText = null
+                                scope.launch {
+                                    var firstSuccess: LocalConversationEntity? = null
+                                    var lastError: String? = null
+                                    targets.forEach { target ->
+                                        e2eeEngine.sendTextMessage(target.id, messageText)
+                                            .onSuccess { if (firstSuccess == null) firstSuccess = target }
+                                            .onFailure { lastError = it.message }
+                                    }
+                                    isSending = false
+                                    val sentConvo = firstSuccess
+                                    if (sentConvo != null) {
+                                        onShowToast?.invoke(
+                                            if (targets.size == 1) "Sent to ${sentConvo.title}"
+                                            else "Sent to ${targets.size} chats"
+                                        )
+                                        onSentToConversation(sentConvo)
+                                    } else {
+                                        errorText = lastError ?: "Could not send message."
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ChatPalette.PrimaryBrown,
+                                contentColor = ChatPalette.Background
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("share_send_selected_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    isSending -> "Encrypting & sending…"
+                                    selectedIds.size == 1 -> "Send"
+                                    else -> "Send to ${selectedIds.size}"
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            errorText?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = it,
+                    color = ChatPalette.WarningTerracotta,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+            HorizontalDivider(color = ChatPalette.SoftDivider, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(14.dp))
+
+            // SECTION 2 (UNDER PEOPLE): Instagram-style circular action buttons row
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("share_actions_row")
+            ) {
+                item {
+                    ShareActionCircle(
+                        label = "Copy",
+                        icon = Icons.Outlined.ContentCopy,
+                        testTag = "share_action_copy",
+                        onClick = copyToClipboard
+                    )
+                }
+                item {
+                    ShareActionCircle(
+                        label = "Share",
+                        icon = Icons.Outlined.Share,
+                        testTag = "share_choice_other_apps_button",
+                        onClick = {
+                            onDismiss()
+                            openSystemShare()
+                        }
+                    )
+                }
+                item {
+                    ShareActionCircle(
+                        label = "More",
+                        icon = Icons.Outlined.MoreHoriz,
+                        testTag = "share_action_more",
+                        onClick = {
+                            onDismiss()
+                            openSystemShare()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Instagram-style share sheet used on Ticket Preview and Gift Envelope dialogs.
+ * Shows your chat/invited people FIRST in a horizontal avatar row (when [e2eeEngine] is provided),
+ * and places Share / Copy / Other Apps action buttons underneath.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ShareDestinationChoiceDialog(
+    title: String,
+    subtitle: String,
+    onSendInChat: () -> Unit,
+    onShareToOtherApps: () -> Unit,
+    onDismiss: () -> Unit,
+    shareText: String = "",
+    e2eeEngine: E2eeChatEngine? = null,
+    currentUserId: String? = null,
+    onSignInWithGoogle: () -> Unit = {},
+    onSentToConversation: (LocalConversationEntity) -> Unit = {},
+    onShowToast: ((String) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val conversationsFlow = remember(e2eeEngine) { e2eeEngine?.observeConversations() }
+    val conversations by (conversationsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList<LocalConversationEntity>()) })
+
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isSending by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isSending) onDismiss() },
+        sheetState = sheetState,
+        containerColor = ChatPalette.Background,
+        contentColor = ChatPalette.PrimaryBrown,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        modifier = Modifier.testTag("share_destination_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 28.dp)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ChatPalette.PrimaryBrown
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = "Encrypted",
+                        tint = ChatPalette.VerifiedSage,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ChatPalette.SecondaryBrown
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // People from invited/chat list FIRST
+            if (e2eeEngine != null && currentUserId != null && conversations.isNotEmpty() && shareText.isNotBlank()) {
+                Text(
+                    text = "SEND TO PEOPLE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = ChatPalette.MutedBrown,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("share_people_row")
+                ) {
+                    items(conversations, key = { it.id }) { convo ->
+                        val isSelected = convo.id in selectedIds
+                        ShareContactAvatarItem(
+                            conversation = convo,
+                            isSelected = isSelected,
+                            onClick = {
+                                selectedIds = if (isSelected) selectedIds - convo.id else selectedIds + convo.id
+                            }
+                        )
+                    }
+                }
+                if (selectedIds.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        enabled = !isSending,
+                        onClick = {
+                            val targets = conversations.filter { it.id in selectedIds }
+                            if (targets.isEmpty()) return@Button
+                            isSending = true
+                            scope.launch {
+                                var firstSuccess: LocalConversationEntity? = null
+                                targets.forEach { target ->
+                                    e2eeEngine.sendTextMessage(target.id, shareText)
+                                        .onSuccess { if (firstSuccess == null) firstSuccess = target }
+                                }
+                                isSending = false
+                                val sentConvo = firstSuccess
+                                if (sentConvo != null) {
+                                    onShowToast?.invoke(
+                                        if (targets.size == 1) "Sent to ${sentConvo.title}"
+                                        else "Sent to ${targets.size} chats"
+                                    )
+                                    onDismiss()
+                                    onSentToConversation(sentConvo)
+                                } else {
+                                    onShowToast?.invoke("Could not send right now.")
+                                }
+                            }
+                        },
                         shape = RoundedCornerShape(50),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ChatPalette.PrimaryBrown,
+                            contentColor = ChatPalette.Background
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("share_to_chat_search_input")
-                    )
-
-                    Spacer(Modifier.height(10.dp))
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 20.dp)
+                            .height(48.dp)
+                            .testTag("share_send_selected_button")
                     ) {
-                        if (filteredConversations.isNotEmpty()) {
-                            item(key = "hdr_chats") {
-                                Text(
-                                    text = "Recent chats",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
-                            }
-                            items(filteredConversations, key = { "c_${it.id}" }) { convo ->
-                                ShareRecipientRow(
-                                    name = convo.peerName,
-                                    seedKey = convo.peerUid,
-                                    subtitle = convo.lastMessageText.ifBlank { "Tap to send" },
-                                    isSending = sendingTargetId == convo.id,
-                                    enabled = messageText.isNotBlank() && sendingTargetId == null,
-                                    onClick = { sendToExistingConversation(convo) }
-                                )
-                            }
-                        }
-
-                        if (additionalPeople.isNotEmpty()) {
-                            item(key = "hdr_people") {
-                                Text(
-                                    text = "People",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
-                            }
-                            items(additionalPeople, key = { "p_${it.userId}" }) { person ->
-                                ShareRecipientRow(
-                                    name = person.displayName,
-                                    seedKey = person.userId,
-                                    subtitle = "Start chat & send",
-                                    isSending = sendingTargetId == person.userId,
-                                    enabled = messageText.isNotBlank() && sendingTargetId == null,
-                                    onClick = { sendToProfile(person) }
-                                )
-                            }
-                        }
-
-                        if (isSearching) {
-                            item(key = "loading") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 18.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                                }
-                            }
-                        } else if (filteredConversations.isEmpty() && additionalPeople.isEmpty()) {
-                            item(key = "empty") {
-                                Text(
-                                    text = "No matching chats or friends yet. Invite friends from the Chat tab to message them here.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 20.dp, horizontal = 12.dp)
-                                )
-                            }
-                        }
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                isSending -> "Encrypting & sending…"
+                                selectedIds.size == 1 -> "Send"
+                                else -> "Send to ${selectedIds.size}"
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
+                }
+            } else {
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onSendInChat()
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ChatPalette.PrimaryBrown,
+                        contentColor = ChatPalette.Background
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .height(48.dp)
+                        .testTag("share_choice_in_chat_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Send in Encrypted Chat")
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            HorizontalDivider(color = ChatPalette.SoftDivider, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(14.dp))
+
+            // Action buttons UNDER the people row
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (shareText.isNotBlank()) {
+                    item {
+                        ShareActionCircle(
+                            label = "Copy",
+                            icon = Icons.Outlined.ContentCopy,
+                            testTag = "share_action_copy",
+                            onClick = {
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cb.setPrimaryClip(ClipData.newPlainText("Memory Ticket", shareText))
+                                onShowToast?.invoke("Copied | Ticket text copied to clipboard.")
+                                onDismiss()
+                            }
+                        )
+                    }
+                }
+                item {
+                    ShareActionCircle(
+                        label = "In Chat",
+                        icon = Icons.Outlined.Lock,
+                        testTag = "share_action_open_chat",
+                        onClick = {
+                            onDismiss()
+                            onSendInChat()
+                        }
+                    )
+                }
+                item {
+                    ShareActionCircle(
+                        label = "Other Apps",
+                        icon = Icons.Outlined.Share,
+                        testTag = "share_choice_other_apps_button",
+                        onClick = {
+                            onDismiss()
+                            onShareToOtherApps()
+                        }
+                    )
                 }
             }
         }
@@ -612,90 +607,142 @@ fun ShareToChatDialog(
 }
 
 @Composable
-private fun ShareRecipientRow(
-    name: String,
-    seedKey: String,
-    subtitle: String,
-    isSending: Boolean,
-    enabled: Boolean,
+private fun ShareContactAvatarItem(
+    conversation: LocalConversationEntity,
+    isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val palette = listOf(
-        Color(0xFFD4A373),
-        Color(0xFFB56576),
-        Color(0xFF6D8B74),
-        Color(0xFF5C6B73),
-        Color(0xFFC97C5D),
-        Color(0xFF8C6D62)
-    )
-    val bg = palette[(seedKey.hashCode().let { if (it < 0) -it else it }) % palette.size]
-    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .fillMaxWidth()
+            .width(72.dp)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag("share_target_${conversation.id}")
     ) {
-        Row(
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(60.dp)
+                .then(
+                    if (isSelected) {
+                        Modifier
+                            .clip(CircleShape)
+                            .border(2.5.dp, ChatPalette.PrimaryBrown, CircleShape)
+                            .padding(3.dp)
+                    } else {
+                        Modifier.padding(2.dp)
+                    }
+                )
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(bg)
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initial,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (isSending) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
+            if (conversation.isGroup) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 0.14f else 0.06f)),
+                        .background(ChatPalette.SecondaryBrown),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Send to $name",
-                        tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Outlined.Groups,
+                        contentDescription = conversation.title,
+                        tint = ChatPalette.Background,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
+            } else {
+                ChatAvatar(
+                    name = conversation.title,
+                    photoUrl = conversation.peerPhotoUrl,
+                    sizeDp = 54
+                )
+            }
+
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(ChatPalette.Background)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(ChatPalette.PrimaryBrown),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "Selected",
+                        tint = ChatPalette.Background,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            } else if (!conversation.isGroup && conversation.peerOnline) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(ChatPalette.Background)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(ChatPalette.OnlineDot)
+                )
             }
         }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = conversation.title.split(" ").firstOrNull().orEmpty().ifBlank { conversation.title },
+            fontSize = 11.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = ChatPalette.PrimaryBrown,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun ShareActionCircle(
+    label: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(68.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag(testTag)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = ChatPalette.CardCream,
+            border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+            modifier = Modifier.size(52.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = ChatPalette.PrimaryBrown,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = ChatPalette.SecondaryBrown,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }

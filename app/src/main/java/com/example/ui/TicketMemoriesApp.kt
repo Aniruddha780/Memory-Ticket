@@ -74,6 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,11 +126,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AlbumRepository
 import com.example.data.LocalTicketRepository
 import com.example.data.PhotoMetadataExtractor
+import com.example.data.chat.E2eeChatEngine
+import com.example.data.chat.IncomingChatBanner
+import com.example.data.local.LocalConversationEntity
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.TicketDatabase
 import com.example.data.export.TicketExporter
 import com.example.data.remote.AppNotification
-import com.example.data.remote.ChatConversation
 import com.example.data.remote.ChatInvitePreview
 import com.example.data.remote.ChatRepository
 import com.example.data.remote.GiftEnvelopeRepository
@@ -145,6 +148,7 @@ import com.example.model.TicketDraft
 import com.example.ui.audio.TactileSoundEngine
 import com.example.ui.components.AlbumEditorDialog
 import com.example.ui.components.GiftEnvelopeRevealDialog
+import com.example.ui.components.InAppChatBannerOverlay
 import com.example.ui.components.LocalLockTicketCodes
 import com.example.ui.components.LocalRequestUnlockTicketCodes
 import com.example.ui.components.LocalTicketCodesUnlocked
@@ -211,6 +215,8 @@ fun TicketMemoriesApp(
     onClearPendingChatInviteCode: () -> Unit = {},
     pendingSharedText: String? = null,
     onClearPendingSharedText: () -> Unit = {},
+    pendingOpenConversationId: String? = null,
+    onClearPendingOpenConversationId: () -> Unit = {},
     onClearAuthError: () -> Unit,
     onProfileOpened: (onAuthenticated: () -> Unit) -> Unit,
     onSignInWithGoogle: () -> Unit,
@@ -281,7 +287,25 @@ fun TicketMemoriesApp(
         val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
         ChatRepository(FirebaseFirestore.getInstance(databaseId))
     }
-    var activeConversation by remember { mutableStateOf<ChatConversation?>(null) }
+    val effectiveUserName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } }
+    val e2eeEngine = remember(currentUserId, context) {
+        if (currentUserId != null) {
+            E2eeChatEngine(
+                context = context,
+                ownerUid = currentUserId,
+                ownerName = effectiveUserName,
+                ownerPhotoUrl = userPhotoUrl.orEmpty()
+            )
+        } else {
+            null
+        }
+    }
+    DisposableEffect(e2eeEngine) {
+        e2eeEngine?.start()
+        onDispose { e2eeEngine?.stop() }
+    }
+    var activeConversation by remember { mutableStateOf<LocalConversationEntity?>(null) }
+    var activeChatBanner by remember { mutableStateOf<IncomingChatBanner?>(null) }
     var shareToChatText by remember { mutableStateOf<String?>(null) }
     var pendingChatInviteDialog by remember { mutableStateOf<ChatInvitePreview?>(null) }
     var isJoiningInviteDialog by remember { mutableStateOf(false) }
@@ -326,11 +350,12 @@ fun TicketMemoriesApp(
         } else {
             val fresh = notifications.filter { it.id !in previous && !it.read }
             fresh.take(3).forEach { item ->
+                val isChatMsg = item.type == "CHAT_MESSAGE"
                 AnniversaryReminderManager.postChatNotification(
                     context = context,
                     notificationId = (item.id.hashCode() and 0x7FFFFFFF) % 50_000 + 9_000,
-                    title = item.title.ifBlank { "${item.senderName} sent an update" },
-                    body = item.body.ifBlank { "Open Ticket Memories to view." }
+                    title = if (isChatMsg) "New message" else item.title.ifBlank { "${item.senderName} joined your chat" },
+                    body = if (isChatMsg) "You received a new message." else item.body.ifBlank { "Open Ticket Memories to view." }
                 )
             }
             seenNotificationIds = previous + currentIds
@@ -446,6 +471,35 @@ fun TicketMemoriesApp(
         if (!hasAcceptedTerms) return@LaunchedEffect
         onClearPendingSharedText()
         shareToChatText = incoming
+    }
+
+    // Handle tapping an OS chat notification (opens the exact E2EE conversation thread)
+    LaunchedEffect(pendingOpenConversationId, e2eeEngine, hasAcceptedTerms) {
+        val convId = pendingOpenConversationId ?: return@LaunchedEffect
+        val engine = e2eeEngine ?: return@LaunchedEffect
+        if (!hasAcceptedTerms) return@LaunchedEffect
+        onClearPendingOpenConversationId()
+        val convo = engine.getConversationById(convId) ?: return@LaunchedEffect
+        engine.markConversationRead(convId)
+        activeConversation = convo
+        navController.navigate(TicketRoutes.INBOX) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+        }
+        navController.navigate(TicketRoutes.CHAT) {
+            launchSingleTop = true
+        }
+    }
+
+    // Collect incoming decrypted messages to show the Instagram/WhatsApp-style floating banner
+    LaunchedEffect(e2eeEngine) {
+        val engine = e2eeEngine ?: run {
+            activeChatBanner = null
+            return@LaunchedEffect
+        }
+        engine.incomingBanner.collect { banner ->
+            activeChatBanner = banner
+        }
     }
 
     // Handle incoming shareable chat invite links (ticketmemories://chat/{inviteCode})
@@ -820,12 +874,12 @@ fun TicketMemoriesApp(
                                     if (!notif.read) {
                                         chatRepository.markNotificationRead(notif.id)
                                     }
-                                    if (notif.conversationId.isNotBlank()) {
-                                        val res = chatRepository.fetchConversationById(notif.conversationId)
-                                        res.onSuccess { convo ->
-                                            activeConversation = convo
-                                            navController.navigate(TicketRoutes.CHAT) { launchSingleTop = true }
-                                        }
+                                    if (notif.senderUid.isNotBlank() && e2eeEngine != null) {
+                                        e2eeEngine.startDirectConversation(notif.senderUid, notif.senderName)
+                                            .onSuccess { convo ->
+                                                activeConversation = convo
+                                                navController.navigate(TicketRoutes.CHAT) { launchSingleTop = true }
+                                            }
                                     }
                                 }
                             },
@@ -848,16 +902,17 @@ fun TicketMemoriesApp(
 
                     composable(TicketRoutes.INBOX) {
                         ChatInboxScreen(
+                            e2eeEngine = e2eeEngine,
                             chatRepository = chatRepository,
                             currentUserId = currentUserId,
-                            currentUserName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
-                            currentUserPhotoUrl = userPhotoUrl,
+                            currentUserName = effectiveUserName,
+                            currentUserPhotoUrl = userPhotoUrl.orEmpty(),
                             onSignInWithGoogle = onSignInWithGoogle,
                             onOpenConversation = { convo ->
                                 activeConversation = convo
                                 navController.navigate(TicketRoutes.CHAT) { launchSingleTop = true }
                             },
-                            onShowMessage = {},
+                            onShowMessage = viewModel::showToast,
                             onBack = { navController.popBackStack() },
                             showBackButton = false
                         )
@@ -865,7 +920,8 @@ fun TicketMemoriesApp(
 
                     composable(TicketRoutes.CHAT) {
                         val convo = activeConversation
-                        if (convo == null || currentUserId == null) {
+                        val engine = e2eeEngine
+                        if (convo == null || currentUserId == null || engine == null) {
                             LaunchedEffect(Unit) {
                                 navController.popBackStack(TicketRoutes.INBOX, false)
                             }
@@ -876,12 +932,11 @@ fun TicketMemoriesApp(
                             )
                         } else {
                             ChatThreadScreen(
-                                chatRepository = chatRepository,
+                                e2eeEngine = engine,
                                 conversation = convo,
                                 currentUserId = currentUserId,
-                                currentUserName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
-                                currentUserPhotoUrl = userPhotoUrl,
-                                onShowMessage = {},
+                                availableTickets = savedTickets,
+                                onShowMessage = viewModel::showToast,
                                 onOpenDeepLink = { rawUrl ->
                                     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
                                     val host = uri?.host?.lowercase().orEmpty()
@@ -1200,7 +1255,19 @@ fun TicketMemoriesApp(
                             isSignedIn = currentUserId != null,
                             onSignInWithGoogle = onSignInWithGoogle,
                             onShareGiftLink = viewModel::publishGiftLink,
-                            onSendToChat = { text -> shareToChatText = text }
+                            onSendToChat = { text -> shareToChatText = text },
+                            e2eeEngine = e2eeEngine,
+                            currentUserId = currentUserId,
+                            onSentToConversation = { convo ->
+                                activeConversation = convo
+                                navController.navigate(TicketRoutes.INBOX) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                }
+                                navController.navigate(TicketRoutes.CHAT) {
+                                    launchSingleTop = true
+                                }
+                            }
                         )
                     }
                 }
@@ -1590,11 +1657,16 @@ fun TicketMemoriesApp(
                                 if (!isJoiningInviteDialog) {
                                     isJoiningInviteDialog = true
                                     coroutineScope.launch {
-                                        val res = chatRepository.acceptInvite(
-                                            rawLinkOrCode = invite.inviteCode,
-                                            myName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
-                                            myPhotoUrl = userPhotoUrl
-                                        )
+                                        val engine = e2eeEngine
+                                        val res = if (engine != null) {
+                                            engine.startDirectConversation(
+                                                peerUid = invite.creatorUid,
+                                                peerName = invite.creatorName,
+                                                peerPhotoUrl = invite.creatorPhotoUrl
+                                            )
+                                        } else {
+                                            Result.failure(IllegalStateException("Sign in to join encrypted chat."))
+                                        }
                                         isJoiningInviteDialog = false
                                         pendingChatInviteDialog = null
                                         res.onSuccess { convo ->
@@ -1727,11 +1799,10 @@ fun TicketMemoriesApp(
             shareToChatText?.let { textToSend ->
                 ShareToChatDialog(
                     initialText = textToSend,
-                    chatRepository = chatRepository,
+                    e2eeEngine = e2eeEngine,
                     currentUserId = currentUserId,
-                    currentUserName = userDisplayName.ifBlank { preferences.displayName.ifBlank { "Memory Keeper" } },
-                    currentUserPhotoUrl = userPhotoUrl,
                     onSignInWithGoogle = onSignInWithGoogle,
+                    onShowToast = viewModel::showToast,
                     onSentToConversation = { convo ->
                         shareToChatText = null
                         activeConversation = convo
@@ -1746,6 +1817,43 @@ fun TicketMemoriesApp(
                     onDismiss = { shareToChatText = null }
                 )
             }
+
+            // Floating Instagram/WhatsApp-style incoming message banner with inline writing bar
+            InAppChatBannerOverlay(
+                banner = activeChatBanner,
+                onOpenChat = { banner ->
+                    activeChatBanner = null
+                    coroutineScope.launch {
+                        val engine = e2eeEngine ?: return@launch
+                        val convo = engine.getConversationById(banner.conversationId) ?: return@launch
+                        engine.markConversationRead(banner.conversationId)
+                        activeConversation = convo
+                        navController.navigate(TicketRoutes.INBOX) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                        }
+                        navController.navigate(TicketRoutes.CHAT) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                onSendQuickReply = { banner, replyText ->
+                    activeChatBanner = null
+                    coroutineScope.launch {
+                        val engine = e2eeEngine ?: return@launch
+                        engine.sendTextMessage(banner.conversationId, replyText)
+                            .onSuccess {
+                                engine.markConversationRead(banner.conversationId)
+                                viewModel.showToast("Sent to ${banner.senderName}")
+                            }
+                            .onFailure {
+                                viewModel.showToast("Could not send reply right now.")
+                            }
+                    }
+                },
+                onDismiss = { activeChatBanner = null },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
         }
     }
