@@ -314,24 +314,6 @@ fun TearableVoiceStub(
         ),
         label = "stub_wave_phase"
     )
-    val ringPulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ring_pulse"
-    )
-    val floatNotes by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "floating_notes"
-    )
 
     val tTear = tearProgress.value
     val tFall = fallProgress.value
@@ -402,20 +384,7 @@ fun TearableVoiceStub(
             }
         }
 
-        // 3. Soft floating musical notes rising above the fallen voice stub while playing
-        if (stage == VoiceStubStage.DETACHED && isPlaying) {
-            FloatingMusicNotesOverlay(
-                progress = floatNotes,
-                accentColor = colorTheme.accent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .align(Alignment.TopCenter)
-                    .offset(y = 2.dp)
-            )
-        }
-
-        // 4. The physical Tear-Off Voice Stub Card (drags, rips, drops, flutters, spins & plays!)
+        // 3. The physical Tear-Off Voice Stub Card (drags, rips, drops, flutters, spins & plays!)
         val stubShape = if (stage == VoiceStubStage.INTACT && tTear < 0.05f) {
             RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp, topStart = 4.dp, topEnd = 4.dp)
         } else {
@@ -657,17 +626,6 @@ fun TearableVoiceStub(
                                 .testTag("voice_stub_play_button"),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isPlaying) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val maxR = size.minDimension * 0.50f
-                                    val r1 = size.minDimension * 0.30f + (maxR - size.minDimension * 0.30f) * ringPulse
-                                    drawCircle(
-                                        color = colorTheme.accent.copy(alpha = (1f - ringPulse) * 0.55f),
-                                        radius = r1,
-                                        style = Stroke(width = 2.dp.toPx())
-                                    )
-                                }
-                            }
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
@@ -708,7 +666,7 @@ fun TearableVoiceStub(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isPlaying) "♪ NOW PLAYING" else "VOICE STUB · TORN",
+                                    text = if (isPlaying) "NOW PLAYING" else "VOICE STUB · TORN",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -820,40 +778,5 @@ private fun TornTopLipSeam(
             end = Offset(size.width * tearFraction, size.height * 0.42f),
             strokeWidth = 1.dp.toPx()
         )
-    }
-}
-
-@Composable
-private fun FloatingMusicNotesOverlay(
-    progress: Float,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val notes = listOf(
-        Triple(0.16f, 0.0f, "♪"),
-        Triple(0.38f, 0.28f, "♫"),
-        Triple(0.62f, 0.55f, "♪"),
-        Triple(0.84f, 0.8f, "♫")
-    )
-    BoxWithConstraints(modifier = modifier) {
-        val availableWidth = maxWidth.value
-        notes.forEach { (xFrac, phaseOffset, glyph) ->
-            val p = (progress + phaseOffset) % 1f
-            val alpha = sin(p * PI).toFloat().coerceIn(0f, 1f) * 0.9f
-            val sway = sin(p * PI * 2f).toFloat() * 9f
-            Text(
-                text = glyph,
-                fontSize = (13f + p * 4f).sp,
-                fontWeight = FontWeight.Bold,
-                color = accentColor.copy(alpha = alpha),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(
-                        x = ((xFrac * availableWidth) + sway).dp,
-                        y = (-(p * 36f)).dp
-                    )
-                    .alpha(alpha)
-            )
-        }
     }
 }

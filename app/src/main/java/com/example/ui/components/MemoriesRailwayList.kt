@@ -69,12 +69,195 @@ import com.example.model.ScrapbookAlbum
 import com.example.model.TicketDraft
 import com.example.model.TicketMoodTag
 import com.example.ui.theme.CourierPrimeFamily
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.random.Random
 
 /**
- * Single alternating station item along a continuous C1-smooth zigzag railway track.
- * Every item's rail enters at (0.50w, 0) and exits at (0.50w, h) so consecutive rows
- * connect seamlessly into one unbroken track ending at the vintage steam engine footer.
+ * Shape character applied to each half of a station's railway segment so the track
+ * feels organic and varied rather than repeating identical S-curves.
+ */
+enum class RailCurveStyle {
+    SMOOTH_SWEEP,
+    SHARP_SWITCH,
+    ANGLED_GRADE,
+    WIDE_MEANDER
+}
+
+/**
+ * Precomputed C1-continuous geometry for one station row along the randomized railway line.
+ * Neighboring rows strictly share (exitXFraction, exitSlopeNorm) == (entryXFraction, entrySlopeNorm)
+ * so the track never breaks or kinks regardless of row height differences.
+ */
+data class RailSegmentSpec(
+    val railIsLeft: Boolean,
+    val entryXFraction: Float,
+    val exitXFraction: Float,
+    val entrySlopeNorm: Float,
+    val exitSlopeNorm: Float,
+    val tangentXFraction: Float,
+    val tangentYFraction: Float,
+    val topStyle: RailCurveStyle,
+    val bottomStyle: RailCurveStyle,
+    val topTensionA: Float,
+    val topTensionB: Float,
+    val bottomTensionA: Float,
+    val bottomTensionB: Float,
+    val topMeanderPull: Float,
+    val bottomMeanderPull: Float,
+    val topMeanderY: Float,
+    val bottomMeanderY: Float
+) {
+    val cardOnLeft: Boolean get() = !railIsLeft
+}
+
+/**
+ * Builds a seeded, organic railway layout for [totalCount] station rows.
+ * - Sides are randomized (max 2 consecutive on the same side) instead of strictly alternating.
+ * - Entry/exit X coordinates wander across the open corridor between adjacent cards.
+ * - Curves mix smooth sweeps, tighter railway switches, straighter angled grades, and wide meanders.
+ * - Rivet attachment height varies along each card edge (30%–70%).
+ * - Final row always aligns cleanly into MemoriesTerminusFooter at (0.50w, 0 slope).
+ */
+fun buildRandomRailwayPlan(totalCount: Int, seed: Int): List<RailSegmentSpec> {
+    if (totalCount <= 0) return emptyList()
+    val rng = Random(seed)
+
+    // 1. Randomize which side the rail occupies (avoid long monotonous streaks on one side)
+    val railIsLeft = BooleanArray(totalCount)
+    var streak = 0
+    for (i in 0 until totalCount) {
+        if (i == 0) {
+            railIsLeft[i] = rng.nextBoolean()
+            streak = 1
+        } else {
+            val prev = railIsLeft[i - 1]
+            val flip = if (streak >= 2) true else rng.nextFloat() < 0.62f
+            railIsLeft[i] = if (flip) !prev else prev
+            streak = if (railIsLeft[i] == prev) streak + 1 else 1
+        }
+    }
+
+    // 2. Randomize tangent X & Y attachment point per row while keeping cards comfortably wide
+    val tangentX = FloatArray(totalCount)
+    val tangentY = FloatArray(totalCount)
+    for (i in 0 until totalCount) {
+        val offsetFromEdge = rng.nextFloat() * 0.07f // 0.00..0.07
+        tangentX[i] = if (railIsLeft[i]) {
+            0.54f + offsetFromEdge // 0.54..0.61 (card on right gets 0.39..0.46)
+        } else {
+            0.46f - offsetFromEdge // 0.39..0.46 (card on left gets 0.39..0.46)
+        }
+        tangentY[i] = 0.31f + rng.nextFloat() * 0.38f // 0.31..0.69
+    }
+
+    // 3. Randomize shared boundary X & slope between consecutive rows
+    val boundaryX = FloatArray(totalCount + 1)
+    val boundarySlope = FloatArray(totalCount + 1)
+
+    // Start at top origin buffer stop on the open rail side of station 0
+    boundaryX[0] = if (railIsLeft[0]) {
+        0.22f + rng.nextFloat() * (tangentX[0] - 0.24f).coerceAtLeast(0.08f)
+    } else {
+        (tangentX[0] + 0.04f) + rng.nextFloat() * (0.78f - (tangentX[0] + 0.04f)).coerceAtLeast(0.08f)
+    }
+    boundarySlope[0] = 0f
+
+    // End seamlessly centered at MemoriesTerminusFooter
+    boundaryX[totalCount] = 0.50f
+    boundarySlope[totalCount] = 0f
+
+    for (k in 1 until totalCount) {
+        val prevRailLeft = railIsLeft[k - 1]
+        val nextRailLeft = railIsLeft[k]
+        if (prevRailLeft == nextRailLeft) {
+            // Same side: wide open corridor lets the rail swing far outward or hug the station line
+            boundaryX[k] = if (prevRailLeft) {
+                val maxSafe = (minOf(tangentX[k - 1], tangentX[k]) - 0.07f).coerceAtLeast(0.18f)
+                0.15f + rng.nextFloat() * (maxSafe - 0.15f).coerceAtLeast(0.05f)
+            } else {
+                val minSafe = (maxOf(tangentX[k - 1], tangentX[k]) + 0.07f).coerceAtMost(0.82f)
+                minSafe + rng.nextFloat() * (0.85f - minSafe).coerceAtLeast(0.05f)
+            }
+            boundarySlope[k] = (rng.nextFloat() * 2f - 1f) * 0.20f
+        } else {
+            // Opposite sides: track crosses smoothly through the gap between cards
+            val leftCardEdge = if (!prevRailLeft) tangentX[k - 1] else tangentX[k]
+            val rightCardEdge = if (prevRailLeft) tangentX[k - 1] else tangentX[k]
+            val lo = leftCardEdge + 0.015f
+            val hi = rightCardEdge - 0.015f
+            boundaryX[k] = if (hi > lo) {
+                lo + rng.nextFloat() * (hi - lo)
+            } else {
+                (leftCardEdge + rightCardEdge) * 0.5f
+            }
+            // Match flow direction so C1 handles point cleanly away from both neighboring cards
+            val dir = if (prevRailLeft) 1f else -1f
+            boundarySlope[k] = dir * (0.06f + rng.nextFloat() * 0.26f)
+        }
+    }
+
+    fun pickStyle(allowMeander: Boolean): RailCurveStyle {
+        val roll = rng.nextFloat()
+        return when {
+            roll < 0.30f -> RailCurveStyle.SMOOTH_SWEEP
+            roll < 0.54f -> RailCurveStyle.SHARP_SWITCH
+            roll < 0.78f -> RailCurveStyle.ANGLED_GRADE
+            allowMeander -> RailCurveStyle.WIDE_MEANDER
+            else -> RailCurveStyle.SMOOTH_SWEEP
+        }
+    }
+
+    fun tensionsFor(style: RailCurveStyle): Pair<Float, Float> {
+        return when (style) {
+            RailCurveStyle.SMOOTH_SWEEP -> (0.30f + rng.nextFloat() * 0.28f) to (0.30f + rng.nextFloat() * 0.28f)
+            RailCurveStyle.SHARP_SWITCH -> {
+                if (rng.nextBoolean()) {
+                    (0.68f + rng.nextFloat() * 0.20f) to (0.16f + rng.nextFloat() * 0.20f)
+                } else {
+                    (0.16f + rng.nextFloat() * 0.20f) to (0.68f + rng.nextFloat() * 0.20f)
+                }
+            }
+            RailCurveStyle.ANGLED_GRADE -> (0.11f + rng.nextFloat() * 0.13f) to (0.11f + rng.nextFloat() * 0.13f)
+            RailCurveStyle.WIDE_MEANDER -> (0.28f + rng.nextFloat() * 0.20f) to (0.28f + rng.nextFloat() * 0.20f)
+        }
+    }
+
+    return List(totalCount) { i ->
+        val topStyle = pickStyle(allowMeander = true)
+        val bottomStyle = pickStyle(allowMeander = true)
+        val (topA, topB) = tensionsFor(topStyle)
+        val (botA, botB) = tensionsFor(bottomStyle)
+        RailSegmentSpec(
+            railIsLeft = railIsLeft[i],
+            entryXFraction = boundaryX[i],
+            exitXFraction = boundaryX[i + 1],
+            entrySlopeNorm = boundarySlope[i],
+            exitSlopeNorm = boundarySlope[i + 1],
+            tangentXFraction = tangentX[i],
+            tangentYFraction = tangentY[i],
+            topStyle = topStyle,
+            bottomStyle = bottomStyle,
+            topTensionA = topA,
+            topTensionB = topB,
+            bottomTensionA = botA,
+            bottomTensionB = botB,
+            topMeanderPull = 0.08f + rng.nextFloat() * 0.16f,
+            bottomMeanderPull = 0.08f + rng.nextFloat() * 0.16f,
+            topMeanderY = 0.36f + rng.nextFloat() * 0.26f,
+            bottomMeanderY = 0.36f + rng.nextFloat() * 0.26f
+        )
+    }
+}
+
+private fun defaultRailSegmentSpec(index: Int, totalCount: Int): RailSegmentSpec {
+    return buildRandomRailwayPlan(totalCount.coerceAtLeast(index + 1), seed = 104729)[index]
+}
+
+/**
+ * Single station item along a continuous C1-smooth randomized railway track.
+ * Consecutive rows share exact boundary position and slope so the track connects
+ * seamlessly into one unbroken route ending at the static terminus footer.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -94,10 +277,11 @@ fun RailwayTicketItem(
     onMoveTicketToAlbum: () -> Unit = {},
     onDuplicateTicket: () -> Unit = {},
     onDeleteTicket: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    segmentSpec: RailSegmentSpec? = null
 ) {
-    val railIsLeft = index % 2 != 0
-    val ticketOnLeft = !railIsLeft
+    val spec = segmentSpec ?: remember(index, totalCount) { defaultRailSegmentSpec(index, totalCount) }
+    val ticketOnLeft = spec.cardOnLeft
     val haptics = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
@@ -113,15 +297,15 @@ fun RailwayTicketItem(
     ) {
         val sideMargin = 8.dp
         val railClearance = 8.dp
-        val cardWidth = (maxWidth * (1f - ZIGZAG_TANGENT_FRACTION) - sideMargin - railClearance).coerceAtLeast(108.dp)
+        val cardFraction = if (ticketOnLeft) spec.tangentXFraction else (1f - spec.tangentXFraction)
+        val cardWidth = (maxWidth * cardFraction - sideMargin - railClearance).coerceAtLeast(108.dp)
 
-        // Continuous zigzag rail track (unchanged geometry); rivet attaches to the opposite side
+        // Continuous randomized rail track; rivet attaches tangentially to the opposite side card edge
         Canvas(
             modifier = Modifier.matchParentSize()
         ) {
             drawZigzagRailSegment(
-                isLeft = railIsLeft,
-                attachOnLeft = ticketOnLeft,
+                spec = spec,
                 isFirst = index == 0,
                 isLast = index == totalCount - 1,
                 accentColor = primaryColor,
@@ -440,10 +624,11 @@ fun RailwayAlbumItem(
     onShareAlbum: () -> Unit,
     onDuplicateAlbum: () -> Unit,
     onDeleteAlbum: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    segmentSpec: RailSegmentSpec? = null
 ) {
-    val railIsLeft = index % 2 != 0
-    val albumOnLeft = !railIsLeft
+    val spec = segmentSpec ?: remember(index, totalCount) { defaultRailSegmentSpec(index, totalCount) }
+    val albumOnLeft = spec.cardOnLeft
     val primaryColor = MaterialTheme.colorScheme.primary
     val onBgColor = MaterialTheme.colorScheme.onBackground
     val surfaceColor = MaterialTheme.colorScheme.surface
@@ -457,12 +642,12 @@ fun RailwayAlbumItem(
     ) {
         val sideMargin = 8.dp
         val railClearance = 8.dp
-        val cardWidth = (maxWidth * (1f - ZIGZAG_TANGENT_FRACTION) - sideMargin - railClearance).coerceAtLeast(108.dp)
+        val cardFraction = if (albumOnLeft) spec.tangentXFraction else (1f - spec.tangentXFraction)
+        val cardWidth = (maxWidth * cardFraction - sideMargin - railClearance).coerceAtLeast(108.dp)
 
         Canvas(modifier = Modifier.matchParentSize()) {
             drawZigzagRailSegment(
-                isLeft = railIsLeft,
-                attachOnLeft = albumOnLeft,
+                spec = spec,
                 isFirst = index == 0,
                 isLast = index == totalCount - 1,
                 accentColor = primaryColor,
@@ -738,54 +923,142 @@ fun RailwayAlbumItem(
 internal const val ZIGZAG_TANGENT_FRACTION = 0.62f
 
 /**
- * Shared exact centerline coordinates for one station row along the C1-smooth zigzag track.
- * Enters vertically at (0.50w, topStartY), touches the station edge tangentially at
- * (0.80w or 0.20w, 0.50h) with a strictly vertical tangent, and exits vertically at (0.50w, h).
+ * Computes C1-continuous centerline points for a randomized half-segment.
+ * Handles preserve exact slope dx/dy = startSlope at p0 and dx/dy = endSlope at p3,
+ * clamping handle length gracefully so control points never stray toward cards.
+ */
+private fun appendHalfSegmentPoints(
+    out: MutableList<Offset>,
+    p0: Offset,
+    p3: Offset,
+    startSlopePx: Float,
+    endSlopePx: Float,
+    style: RailCurveStyle,
+    tensionA: Float,
+    tensionB: Float,
+    railIsLeft: Boolean,
+    tangentX: Float,
+    width: Float,
+    meanderPull: Float,
+    meanderYFrac: Float,
+    stepsPerSpan: Int
+) {
+    val spanY = (p3.y - p0.y).coerceAtLeast(1f)
+    val minOpenX = if (railIsLeft) width * 0.06f else tangentX + width * 0.005f
+    val maxOpenX = if (railIsLeft) tangentX - width * 0.005f else width * 0.94f
+
+    fun safeOffsetDy(originX: Float, slopePx: Float, rawDy: Float, isForward: Boolean): Float {
+        if (abs(slopePx) < 0.0001f) return rawDy
+        val signedSlope = if (isForward) slopePx else -slopePx
+        val projectedX = originX + signedSlope * rawDy
+        if (projectedX in minOpenX..maxOpenX) return rawDy
+        val limitX = if (projectedX < minOpenX) minOpenX else maxOpenX
+        val allowed = abs(limitX - originX) / abs(slopePx)
+        return rawDy.coerceAtMost(allowed).coerceAtLeast(spanY * 0.06f)
+    }
+
+    if (style == RailCurveStyle.WIDE_MEANDER && spanY > 24f) {
+        val openDir = if (railIsLeft) -1f else 1f
+        val anchorX = if (railIsLeft) minOf(p0.x, p3.x) else maxOf(p0.x, p3.x)
+        val midX = (anchorX + openDir * meanderPull * width).coerceIn(width * 0.08f, width * 0.92f)
+        val midY = p0.y + spanY * meanderYFrac.coerceIn(0.32f, 0.68f)
+        val mid = Offset(midX, midY)
+        val s1SpanY = (mid.y - p0.y).coerceAtLeast(1f)
+        val s2SpanY = (p3.y - mid.y).coerceAtLeast(1f)
+        val dy1 = safeOffsetDy(p0.x, startSlopePx, s1SpanY * tensionA, isForward = true)
+        val c1A = Offset(p0.x + startSlopePx * dy1, p0.y + dy1)
+        val c1B = Offset(mid.x, mid.y - s1SpanY * tensionB)
+        val halfSteps = (stepsPerSpan / 2).coerceAtLeast(10)
+        for (i in 1..halfSteps) {
+            out.add(cubicBezier(p0, c1A, c1B, mid, i.toFloat() / halfSteps))
+        }
+        val c2A = Offset(mid.x, mid.y + s2SpanY * tensionA)
+        val dy2 = safeOffsetDy(p3.x, endSlopePx, s2SpanY * tensionB, isForward = false)
+        val c2B = Offset(p3.x - endSlopePx * dy2, p3.y - dy2)
+        for (i in 1..halfSteps) {
+            out.add(cubicBezier(mid, c2A, c2B, p3, i.toFloat() / halfSteps))
+        }
+        return
+    }
+
+    val dyA = safeOffsetDy(p0.x, startSlopePx, spanY * tensionA, isForward = true)
+    val dyB = safeOffsetDy(p3.x, endSlopePx, spanY * tensionB, isForward = false)
+    val c1 = Offset(p0.x + startSlopePx * dyA, p0.y + dyA)
+    val c2 = Offset(p3.x - endSlopePx * dyB, p3.y - dyB)
+    for (i in 1..stepsPerSpan) {
+        out.add(cubicBezier(p0, c1, c2, p3, i.toFloat() / stepsPerSpan))
+    }
+}
+
+/**
+ * Shared exact centerline coordinates for one station row along the randomized C1-smooth track.
  */
 internal fun buildZigzagSegmentPoints(
     width: Float,
     height: Float,
-    isLeft: Boolean,
+    spec: RailSegmentSpec,
     isFirst: Boolean,
     density: Float,
     yOffset: Float = 0f,
     stepsPerHalf: Int = 26
 ): List<Offset> {
-    val centerX = width * 0.50f
-    val tangentX = if (isLeft) width * ZIGZAG_TANGENT_FRACTION else width * (1f - ZIGZAG_TANGENT_FRACTION)
-    val tangentY = height * 0.50f
+    val entryX = width * spec.entryXFraction
+    val exitX = width * spec.exitXFraction
+    val tangentX = width * spec.tangentXFraction
+    val tangentY = height * spec.tangentYFraction
     val topStartY = if (isFirst) (12f * density).coerceAtMost(height * 0.1f) else 0f
 
-    val points = ArrayList<Offset>(stepsPerHalf * 2 + 1)
+    // Normalize slope in px/px against a constant reference row height so adjacent rows
+    // match angles exactly even when an Album row meets a taller/shorter Ticket row.
+    val refRowHeight = (200f * density).coerceAtLeast(1f)
+    val entrySlopePx = spec.entrySlopeNorm * (width / refRowHeight)
+    val exitSlopePx = spec.exitSlopeNorm * (width / refRowHeight)
 
-    // Top half: (centerX, topStartY) -> (tangentX, tangentY) with vertical tangents at both ends
-    val topSpan = tangentY - topStartY
-    val tP0 = Offset(centerX, topStartY + yOffset)
-    val tC1 = Offset(centerX, topStartY + topSpan * 0.46f + yOffset)
-    val tC2 = Offset(tangentX, topStartY + topSpan * 0.54f + yOffset)
-    val tP3 = Offset(tangentX, tangentY + yOffset)
-    for (i in 0..stepsPerHalf) {
-        val t = i.toFloat() / stepsPerHalf
-        points.add(cubicBezier(tP0, tC1, tC2, tP3, t))
-    }
+    val points = ArrayList<Offset>(stepsPerHalf * 2 + 4)
+    val start = Offset(entryX, topStartY + yOffset)
+    val station = Offset(tangentX, tangentY + yOffset)
+    val end = Offset(exitX, height + yOffset)
+    points.add(start)
 
-    // Bottom half: (tangentX, tangentY) -> (centerX, height) with vertical tangents at both ends
-    val botSpan = height - tangentY
-    val bP0 = Offset(tangentX, tangentY + yOffset)
-    val bC1 = Offset(tangentX, tangentY + botSpan * 0.46f + yOffset)
-    val bC2 = Offset(centerX, tangentY + botSpan * 0.54f + yOffset)
-    val bP3 = Offset(centerX, height + yOffset)
-    for (i in 1..stepsPerHalf) {
-        val t = i.toFloat() / stepsPerHalf
-        points.add(cubicBezier(bP0, bC1, bC2, bP3, t))
-    }
+    appendHalfSegmentPoints(
+        out = points,
+        p0 = start,
+        p3 = station,
+        startSlopePx = entrySlopePx,
+        endSlopePx = 0f,
+        style = spec.topStyle,
+        tensionA = spec.topTensionA,
+        tensionB = spec.topTensionB,
+        railIsLeft = spec.railIsLeft,
+        tangentX = tangentX,
+        width = width,
+        meanderPull = spec.topMeanderPull,
+        meanderYFrac = spec.topMeanderY,
+        stepsPerSpan = stepsPerHalf
+    )
+
+    appendHalfSegmentPoints(
+        out = points,
+        p0 = station,
+        p3 = end,
+        startSlopePx = 0f,
+        endSlopePx = exitSlopePx,
+        style = spec.bottomStyle,
+        tensionA = spec.bottomTensionA,
+        tensionB = spec.bottomTensionB,
+        railIsLeft = spec.railIsLeft,
+        tangentX = tangentX,
+        width = width,
+        meanderPull = spec.bottomMeanderPull,
+        meanderYFrac = spec.bottomMeanderY,
+        stepsPerSpan = stepsPerHalf
+    )
 
     return points
 }
 
 private fun DrawScope.drawZigzagRailSegment(
-    isLeft: Boolean,
-    attachOnLeft: Boolean = isLeft,
+    spec: RailSegmentSpec,
     isFirst: Boolean,
     isLast: Boolean,
     accentColor: Color,
@@ -801,15 +1074,15 @@ private fun DrawScope.drawZigzagRailSegment(
     val h = size.height
     if (w <= 1f || h <= 1f) return
 
-    val centerX = w * 0.50f
-    val tangentX = if (isLeft) w * ZIGZAG_TANGENT_FRACTION else w * (1f - ZIGZAG_TANGENT_FRACTION)
-    val tangentY = h * 0.50f
+    val entryX = w * spec.entryXFraction
+    val tangentX = w * spec.tangentXFraction
+    val tangentY = h * spec.tangentYFraction
     val topStartY = if (isFirst) 12.dp.toPx().coerceAtMost(h * 0.1f) else 0f
 
     val points = buildZigzagSegmentPoints(
         width = w,
         height = h,
-        isLeft = isLeft,
+        spec = spec,
         isFirst = isFirst,
         density = density
     )
@@ -910,25 +1183,25 @@ private fun DrawScope.drawZigzagRailSegment(
         val barHalf = 11.dp.toPx()
         drawLine(
             color = Color(0xFFB83227),
-            start = Offset(centerX - barHalf, topStartY),
-            end = Offset(centerX + barHalf, topStartY),
+            start = Offset(entryX - barHalf, topStartY),
+            end = Offset(entryX + barHalf, topStartY),
             strokeWidth = 4.dp.toPx(),
             cap = StrokeCap.Round
         )
         drawCircle(
             color = brassColor,
             radius = 2.5.dp.toPx(),
-            center = Offset(centerX - barHalf + 2.dp.toPx(), topStartY)
+            center = Offset(entryX - barHalf + 2.dp.toPx(), topStartY)
         )
         drawCircle(
             color = brassColor,
             radius = 2.5.dp.toPx(),
-            center = Offset(centerX + barHalf - 2.dp.toPx(), topStartY)
+            center = Offset(entryX + barHalf - 2.dp.toPx(), topStartY)
         )
     }
 
     // 5. Direct tangent attachment rivet (connects to card edge on the opposite side of the rail)
-    val cardEdgeX = if (attachOnLeft) tangentX - 8.dp.toPx() else tangentX + 8.dp.toPx()
+    val cardEdgeX = if (spec.cardOnLeft) tangentX - 8.dp.toPx() else tangentX + 8.dp.toPx()
     drawLine(
         color = brassColor,
         start = Offset(cardEdgeX, tangentY),

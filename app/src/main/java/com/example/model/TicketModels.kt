@@ -915,20 +915,49 @@ data class TicketDraft(
         return ((remainingMs + DAY_MS - 1L) / DAY_MS).toInt().coerceIn(0, RECYCLE_BIN_RETENTION_DAYS)
     }
 
-    /** Unique 6-digit ticket code encoded in the barcode (falls back to alphanumeric serial). */
+    /**
+     * Canonical 12-character uppercase alphanumeric ID shared by both the Code 128 barcode
+     * and the QR code on this ticket.
+     */
     val uniqueCode: String
         get() {
-            val match = SIX_DIGIT_PATTERN.findAll(serialNumber).lastOrNull()
-            if (match != null) return match.value
-            val cleaned = serialNumber.uppercase(Locale.US).filter { it.isLetterOrDigit() || it == '-' }
-            return cleaned.ifBlank { "000000" }
+            val cleaned = serialNumber.trim().uppercase(Locale.US)
+            if (ALPHANUMERIC_12_PATTERN.matches(cleaned)) return cleaned
+            return deriveStableCode12(cleaned.ifBlank { "$id-${templateType.name}" })
         }
 
     companion object {
+        const val UNIQUE_CODE_LENGTH = 12
         const val RECYCLE_BIN_RETENTION_DAYS = 30
         private const val DAY_MS = 24L * 60L * 60L * 1000L
         const val RECYCLE_BIN_RETENTION_MS = RECYCLE_BIN_RETENTION_DAYS * DAY_MS
-        private val SIX_DIGIT_PATTERN = Regex("""\d{6}""")
+        private const val CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        private val ALPHANUMERIC_12_PATTERN = Regex("""^[A-Z0-9]{12}$""")
+        private val secureRandom = java.security.SecureRandom()
+
+        fun isValidUniqueCode(raw: String): Boolean =
+            ALPHANUMERIC_12_PATTERN.matches(raw.trim().uppercase(Locale.US))
+
+        fun normalizeCodeInput(raw: String): String =
+            raw.uppercase(Locale.US).filter { it in 'A'..'Z' || it in '0'..'9' }.take(UNIQUE_CODE_LENGTH)
+
+        /** Generates a cryptographically random 12-character uppercase alphanumeric ticket ID. */
+        fun generateUniqueCode(): String = buildString(UNIQUE_CODE_LENGTH) {
+            repeat(UNIQUE_CODE_LENGTH) {
+                append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
+            }
+        }
+
+        private fun deriveStableCode12(seedInput: String): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(seedInput.toByteArray(Charsets.UTF_8))
+            return buildString(UNIQUE_CODE_LENGTH) {
+                for (i in 0 until UNIQUE_CODE_LENGTH) {
+                    val idx = (digest[i].toInt() and 0xFF) % CODE_ALPHABET.length
+                    append(CODE_ALPHABET[idx])
+                }
+            }
+        }
 
         fun fromTemplate(
             template: TicketTemplateType,
@@ -943,7 +972,7 @@ data class TicketDraft(
             dateText = todayDateString(),
             timeText = template.defaultTime,
             message = "",
-            serialNumber = serialOverride ?: generateSerial(template.serialPrefix),
+            serialNumber = serialOverride ?: generateUniqueCode(),
             photoPaths = initialPhotoPaths,
             fontStyle = template.defaultFont,
             textAlign = if (template == TicketTemplateType.TRAVEL || template == TicketTemplateType.RETRO_TRAIN) {
@@ -959,16 +988,10 @@ data class TicketDraft(
             return SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date())
         }
 
-        fun generateSerial(prefix: String): String {
-            val uniqueSix = Random.nextInt(100000, 1000000)
-            return "$prefix-$uniqueSix"
-        }
+        fun generateSerial(prefix: String = ""): String = generateUniqueCode()
 
-        /** Deterministic 6-digit preview code for template galleries so barcodes stay unique and steady. */
-        fun stablePreviewSerial(template: TicketTemplateType): String {
-            val hash = kotlin.math.abs(template.name.hashCode() * 31 + template.ordinal * 7919)
-            val code = 100000 + (hash % 900000)
-            return "${template.serialPrefix}-$code"
-        }
+        /** Deterministic 12-character alphanumeric code for template gallery previews. */
+        fun stablePreviewSerial(template: TicketTemplateType): String =
+            deriveStableCode12("PREVIEW-${template.name}-${template.ordinal}")
     }
 }

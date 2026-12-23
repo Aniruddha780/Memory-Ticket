@@ -32,6 +32,9 @@ interface TicketDao {
     @Query("SELECT * FROM tickets WHERE serialNumber = :serialNumber LIMIT 1")
     suspend fun getBySerialNumber(serialNumber: String): TicketEntity?
 
+    @Query("SELECT serialNumber FROM tickets")
+    suspend fun getAllSerialNumbers(): List<String>
+
     @Query("SELECT * FROM tickets WHERE deletedAtEpochMs IS NULL AND isArchived = 0 ORDER BY createdAt DESC")
     suspend fun getAllOnce(): List<TicketEntity>
 
@@ -52,6 +55,9 @@ interface TicketDao {
 
     @Query("UPDATE tickets SET stampsSerialized = :stampsSerialized, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateStamps(id: Long, stampsSerialized: String, updatedAt: Long)
+
+    @Query("UPDATE tickets SET serialNumber = :serialNumber, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateSerialNumber(id: Long, serialNumber: String, updatedAt: Long)
 
     @Query("UPDATE tickets SET remoteId = :remoteId, lastSyncedAt = :syncedAt WHERE id = :id")
     suspend fun markSynced(id: Long, remoteId: String, syncedAt: Long)

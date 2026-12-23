@@ -143,6 +143,48 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["recipientUid", "senderUid", "senderName", "type", "title", "body", "conversationId", "read", "createdAt"]
+    },
+    "TicketCodeRecord": {
+      "title": "TicketCodeRecord",
+      "description": "Globally unique 12-character uppercase alphanumeric Code 128 / QR registry entry allowing cross-user scan lookup.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "templateType": { "type": "string" },
+        "title": { "type": "string" },
+        "names": { "type": "string" },
+        "location": { "type": "string" },
+        "extraDetail": { "type": "string" },
+        "dateText": { "type": "string" },
+        "timeText": { "type": "string" },
+        "message": { "type": "string" },
+        "backSideNote": { "type": "string" },
+        "fontStyle": { "type": "string" },
+        "textAlign": { "type": "string" },
+        "colorTheme": { "type": "string" },
+        "paperTexture": { "type": "string" },
+        "edgeStyle": { "type": "string" },
+        "washiSerialized": { "type": "string" },
+        "moodTag": { "type": "string" },
+        "waxSeal": { "type": "string" },
+        "waxEmblem": { "type": "string" },
+        "foilBorder": { "type": "string" },
+        "doodlesSerialized": { "type": "string" },
+        "showBarcode": { "type": "boolean" },
+        "showQrCode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "ownerUid", "ownerName", "templateType", "title", "names",
+        "location", "extraDetail", "dateText", "timeText", "message",
+        "backSideNote", "fontStyle", "textAlign", "colorTheme", "paperTexture",
+        "edgeStyle", "washiSerialized", "moodTag", "waxSeal", "waxEmblem",
+        "foilBorder", "doodlesSerialized", "showBarcode", "showQrCode",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -173,6 +215,10 @@
     "/appNotifications/{notifId}": {
       "schema": { "$ref": "#/entities/AppNotification" },
       "description": "Recipient-only notifications for chat invite joins and incoming messages."
+    },
+    "/ticketCodes/{code}": {
+      "schema": { "$ref": "#/entities/TicketCodeRecord" },
+      "description": "Globally unique 12-char alphanumeric Code 128 and QR ticket lookup registry."
     }
   }
 }

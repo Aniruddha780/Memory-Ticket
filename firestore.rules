@@ -447,5 +447,77 @@ service cloud.firestore {
                        incoming().read is bool;
       allow delete: if isSignedIn() && isValidId(notifId) && existing().recipientUid == request.auth.uid;
     }
+
+    function isValidTicketCodeId(code) {
+      return code is string && code.size() == 12 && code.matches('^[A-Z0-9]{12}$');
+    }
+
+    function isValidTicketCodeRecord(data) {
+      return data.code is string && isValidTicketCodeId(data.code) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             data.templateType is string && data.templateType.size() >= 1 && data.templateType.size() <= 40 &&
+             data.title is string && data.title.size() <= 120 &&
+             data.names is string && data.names.size() <= 120 &&
+             data.location is string && data.location.size() <= 160 &&
+             data.extraDetail is string && data.extraDetail.size() <= 120 &&
+             data.dateText is string && data.dateText.size() <= 60 &&
+             data.timeText is string && data.timeText.size() <= 40 &&
+             data.message is string && data.message.size() <= 1000 &&
+             data.backSideNote is string && data.backSideNote.size() <= 2000 &&
+             data.fontStyle in ['SERIF', 'HANDWRITTEN', 'MONO', 'SANS'] &&
+             data.textAlign in ['START', 'CENTER', 'END'] &&
+             data.colorTheme in ['CREAM_CLASSIC', 'WARM_KRAFT', 'ROSE_PARCHMENT', 'SAGE_LINEN', 'INK_ESPRESSO', 'SLATE_CINEMA'] &&
+             data.paperTexture in ['SMOOTH', 'FIBROUS_KRAFT', 'WOVEN_LINEN', 'AGED_PARCHMENT', 'SUBTLE_GRID'] &&
+             data.edgeStyle in ['NOTCHED', 'PERFORATED', 'DECKLE', 'SCALLOPED', 'PUNCH_STUB'] &&
+             data.washiSerialized is string && data.washiSerialized.size() <= 200 &&
+             data.moodTag in ['NONE', 'JOYFUL', 'NOSTALGIC', 'ROMANTIC', 'ADVENTUROUS', 'COZY', 'WILD', 'PEACEFUL'] &&
+             data.waxSeal in ['NONE', 'CRIMSON', 'AGED_GOLD', 'FOREST_WAX', 'MIDNIGHT_NAVY', 'ROSE_WAX'] &&
+             data.waxEmblem in ['HEART', 'STAR', 'PLANE', 'ANCHOR', 'MUSIC', 'INITIAL'] &&
+             data.foilBorder in ['NONE', 'ANTIQUE_GOLD', 'BRUSHED_SILVER', 'ROSE_COPPER', 'CHAMPAGNE'] &&
+             data.doodlesSerialized is string && data.doodlesSerialized.size() <= 16000 &&
+             data.showBarcode is bool &&
+             data.showQrCode is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function ticketCodeKeys() {
+      return [
+        'code', 'ownerUid', 'ownerName', 'templateType', 'title', 'names',
+        'location', 'extraDetail', 'dateText', 'timeText', 'message',
+        'backSideNote', 'fontStyle', 'textAlign', 'colorTheme', 'paperTexture',
+        'edgeStyle', 'washiSerialized', 'moodTag', 'waxSeal', 'waxEmblem',
+        'foilBorder', 'doodlesSerialized', 'showBarcode', 'showQrCode',
+        'createdAt', 'updatedAt'
+      ];
+    }
+
+    match /ticketCodes/{code} {
+      // Any signed-in user who scans a 12-char barcode or QR code can fetch that ticket's details
+      allow get: if isSignedIn() && isValidTicketCodeId(code);
+      // Prevent enumeration of other users' ticket codes
+      allow list: if false;
+      // Atomic uniqueness: create fails automatically if this 12-char code already exists for any user
+      allow create: if isSignedIn() &&
+                       isValidTicketCodeId(code) &&
+                       incoming().code == code &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(ticketCodeKeys()) &&
+                       incoming().keys().hasOnly(ticketCodeKeys()) &&
+                       isValidTicketCodeRecord(incoming());
+      allow update: if isSignedIn() &&
+                       isValidTicketCodeId(code) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasAll(ticketCodeKeys()) &&
+                       incoming().keys().hasOnly(ticketCodeKeys()) &&
+                       isValidTicketCodeRecord(incoming());
+      allow delete: if isSignedIn() &&
+                       isValidTicketCodeId(code) &&
+                       existing().ownerUid == request.auth.uid;
+    }
   }
 }

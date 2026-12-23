@@ -86,4 +86,74 @@ object MemoriesLockHelper {
 
         BiometricPrompt(activity, executor, callback).authenticate(promptInfo)
     }
+
+    /**
+     * Checks whether the device has a screen lock (PIN, pattern, password) or biometric
+     * enrolled, matching the credential gate used by passkeys and Google Password Manager.
+     */
+    fun canUseDeviceUnlock(context: Context): Boolean {
+        val manager = BiometricManager.from(context)
+        val authenticators = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            @Suppress("DEPRECATION")
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
+        if (manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS) {
+            return true
+        }
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        return keyguard?.isDeviceSecure == true
+    }
+
+    /**
+     * Launches the standard Android system unlock prompt (fingerprint, face, or device
+     * PIN / pattern / password) used for passkeys and saved password reveal.
+     */
+    fun launchDeviceUnlockPrompt(
+        activity: FragmentActivity,
+        title: String = "Unlock Ticket Codes",
+        subtitle: String = "Verify with your screen lock, fingerprint, or face to reveal barcode and QR code",
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (!canUseDeviceUnlock(activity)) {
+            onError("No Screen Lock Set | Set a phone PIN, pattern, password, or biometric in Settings to unlock ticket codes.")
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(activity)
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                onSuccess()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                    errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                    errorCode != BiometricPrompt.ERROR_CANCELED
+                ) {
+                    onError("Unlock Failed | $errString")
+                }
+            }
+        }
+        val builder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            builder.setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            builder.setDeviceCredentialAllowed(true)
+        }
+        runCatching {
+            BiometricPrompt(activity, executor, callback).authenticate(builder.build())
+        }.onFailure { err ->
+            onError("Unlock Unavailable | ${err.localizedMessage ?: "Could not open device unlock prompt."}")
+        }
+    }
 }

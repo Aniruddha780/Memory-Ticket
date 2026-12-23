@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,38 +64,58 @@ internal fun TicketStubFooter(
     modifier: Modifier = Modifier
 ) {
     val t = draft.colorTheme
+    val codesUnlocked = LocalTicketCodesUnlocked.current
+    val onUnlock = LocalRequestUnlockTicketCodes.current
+    val displayedCode = if (codesUnlocked) draft.uniqueCode else "•••• •••• ••••"
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (!codesUnlocked && onUnlock != null && (draft.showBarcode || draft.showQrCode)) {
+                    Modifier.clickable(onClick = onUnlock)
+                } else {
+                    Modifier
+                }
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
             if (draft.showBarcode) {
-                TicketBarcode(
-                    serialNumber = draft.uniqueCode,
-                    color = t.ink.copy(alpha = 0.9f),
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.94f)
-                        .height(26.dp)
-                )
+                        .fillMaxWidth(0.96f)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color(0xFFFFFFFF))
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                ) {
+                    TicketBarcode(
+                        serialNumber = draft.uniqueCode,
+                        color = Color(0xFF1A1614),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = draft.uniqueCode,
+                    text = displayedCode,
                     fontFamily = CourierPrimeFamily,
-                    fontSize = 9.sp,
+                    fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
-                    color = t.ink.copy(alpha = 0.85f),
+                    letterSpacing = 1.1.sp,
+                    color = t.ink.copy(alpha = 0.88f),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
-                    modifier = Modifier.fillMaxWidth(0.94f)
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.fillMaxWidth(0.96f)
                 )
             } else {
                 Text(
-                    text = "NO. ${draft.serialNumber}",
+                    text = "ID $displayedCode",
                     fontFamily = CourierPrimeFamily,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.2.sp,
+                    fontSize = 8.5.sp,
+                    letterSpacing = 1.1.sp,
                     color = t.mutedInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -102,17 +123,19 @@ internal fun TicketStubFooter(
             }
         }
         if (draft.showQrCode) {
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFFFFFFFF))
                     .border(1.dp, t.border, RoundedCornerShape(4.dp))
                     .padding(4.dp)
             ) {
                 TicketQrStamp(
-                    serialNumber = draft.serialNumber,
-                    color = t.ink,
-                    modifier = Modifier.size(30.dp)
+                    serialNumber = draft.uniqueCode,
+                    color = Color(0xFF1A1614),
+                    modifier = Modifier.size(40.dp)
                 )
             }
         }
@@ -712,29 +735,46 @@ internal fun ConcertTicketLayout(
                     textAlign = TextAlign.Center
                 )
                 if (draft.showQrCode) {
-                    TicketQrStamp(
-                        serialNumber = draft.uniqueCode,
-                        color = t.ink,
-                        modifier = Modifier.size(34.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFFFFFFFF))
+                            .padding(3.dp)
+                    ) {
+                        TicketQrStamp(
+                            serialNumber = draft.uniqueCode,
+                            color = Color(0xFF1A1614),
+                            modifier = Modifier.size(38.dp)
+                        )
+                    }
                 }
                 if (draft.showBarcode) {
-                    TicketBarcode(
-                        serialNumber = draft.uniqueCode,
-                        color = t.ink,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(24.dp)
-                    )
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFFFFFFFF))
+                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                    ) {
+                        TicketBarcode(
+                            serialNumber = draft.uniqueCode,
+                            color = Color(0xFF1A1614),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp)
+                        )
+                    }
                 }
                 Text(
-                    text = draft.uniqueCode,
+                    text = if (LocalTicketCodesUnlocked.current) draft.uniqueCode else "••••••••••••",
                     fontFamily = CourierPrimeFamily,
-                    fontSize = 8.sp,
+                    fontSize = 7.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    color = t.ink.copy(alpha = 0.85f),
-                    maxLines = 1
+                    letterSpacing = 0.6.sp,
+                    color = t.ink.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip
                 )
             }
         }
@@ -819,21 +859,31 @@ internal fun PhotoBoothTicketLayout(
                 )
                 Spacer(Modifier.height(6.dp))
                 if (draft.showBarcode) {
-                    TicketBarcode(
-                        serialNumber = draft.uniqueCode,
-                        color = t.ink.copy(alpha = 0.88f),
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.9f)
-                            .height(22.dp)
-                    )
+                            .fillMaxWidth(0.92f)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFFFFFFFF))
+                            .padding(horizontal = 3.dp, vertical = 2.dp)
+                    ) {
+                        TicketBarcode(
+                            serialNumber = draft.uniqueCode,
+                            color = Color(0xFF1A1614),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp)
+                        )
+                    }
                     Spacer(Modifier.height(3.dp))
                 }
                 Text(
-                    text = draft.serialNumber,
+                    text = if (LocalTicketCodesUnlocked.current) draft.uniqueCode else "•••• •••• ••••",
                     fontFamily = CourierPrimeFamily,
                     fontSize = 8.sp,
-                    letterSpacing = 1.4.sp,
-                    color = t.accent
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = t.accent,
+                    maxLines = 1
                 )
             }
         }

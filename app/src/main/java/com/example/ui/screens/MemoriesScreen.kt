@@ -62,7 +62,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlin.random.Random
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +95,7 @@ import com.example.ui.components.OnThisDayCard
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.RailwayAlbumItem
 import com.example.ui.components.RailwayTicketItem
+import com.example.ui.components.buildRandomRailwayPlan
 import com.example.ui.components.ShareAlbumDialog
 import com.example.ui.components.TicketDeleteAnimationOverlay
 import com.example.ui.components.UpcomingCountdownStrip
@@ -141,6 +144,7 @@ fun MemoriesScreen(
     onSignInWithGoogle: () -> Unit = {},
     onPublishSharedAlbum: (ScrapbookAlbum, (ScrapbookAlbum?) -> Unit) -> Unit = { _, done -> done(null) },
     onJoinSharedAlbum: (String, (ScrapbookAlbum?) -> Unit) -> Unit = { _, done -> done(null) },
+    onLookupScannedCode: (String) -> Unit = {},
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -231,6 +235,10 @@ fun MemoriesScreen(
         }
         entries.sortedByDescending { it.sortTimestamp }
     }
+    val trackSeed = rememberSaveable { Random.nextInt() }
+    val railwayPlan = remember(railEntries.size, trackSeed) {
+        buildRandomRailwayPlan(railEntries.size, trackSeed)
+    }
     val railListState = rememberLazyListState()
 
     fun toggleTicketSelection(id: Long) {
@@ -244,8 +252,10 @@ fun MemoriesScreen(
                 val matched = TicketCodeScanner.findTicketByScannedCode(tickets, rawCode)
                 if (matched != null) {
                     onPreviewTicket(matched)
+                } else if (isSignedIn) {
+                    onLookupScannedCode(rawCode)
                 } else {
-                    onShowMessage("No Match Found | Could not find a saved ticket for code \"$rawCode\".")
+                    onShowMessage("Sign In Required | Sign in with Google to view tickets scanned from other users.")
                 }
             },
             onError = { message ->
@@ -713,113 +723,6 @@ fun MemoriesScreen(
                     }
                 }
 
-                item(key = "memories_categories", contentType = "chips") {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    ) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(categories, key = { it }) { cat ->
-                                val selected = cat == selectedCategory
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { selectedCategory = cat },
-                                    shape = RoundedCornerShape(50),
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                                    )
-                                ) {
-                                    Text(
-                                        text = cat,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Color-coded Mood Filters + Yearly Wrapped Shortcut
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            item(key = "wrapped_pill") {
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable(onClick = onOpenWrapped)
-                                        .testTag("memories_wrapped_chip"),
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = "Wrapped",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
-                            items(
-                                TicketMoodTag.entries.filter { it != TicketMoodTag.NONE },
-                                key = { "mood_${it.name}" }
-                            ) { mood ->
-                                val active = selectedMood == mood
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { selectedMood = if (active) null else mood }
-                                        .testTag("memories_mood_${mood.name.lowercase()}"),
-                                    shape = RoundedCornerShape(50),
-                                    color = if (active) mood.color.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (active) mood.color else MaterialTheme.colorScheme.outlineVariant
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(mood.color)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = mood.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (active) mood.color else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 if (railEntries.isEmpty()) {
                     item(key = "memories_empty", contentType = "empty") {
                         Column(
@@ -855,6 +758,7 @@ fun MemoriesScreen(
                                     ticketCount = entry.ticketCount,
                                     index = index,
                                     totalCount = railEntries.size,
+                                    segmentSpec = railwayPlan.getOrNull(index),
                                     onOpenAlbum = {
                                         selectedAlbumId = album.id
                                         selectedCategory = "All"
@@ -887,6 +791,7 @@ fun MemoriesScreen(
                                     ticket = ticket,
                                     index = index,
                                     totalCount = railEntries.size,
+                                    segmentSpec = railwayPlan.getOrNull(index),
                                     isSelectionMode = isSelectionMode,
                                     isSelected = ticket.id in selectedIds,
                                     onTicketClick = {

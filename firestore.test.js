@@ -294,3 +294,71 @@ test("Chat join notifications allow sender create and recipient-only read, mark-
   );
   await assertSucceeds(aliceDb.collection("appNotifications").doc("notif_join_1").delete());
 });
+
+test("Ticket code registry enforces globally unique 12-char alphanumeric IDs and cross-user scan lookup", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = new Date(Date.now() - 2000);
+  const code = "A7K9M2X4P8Q3";
+
+  const makePayload = (ownerUid, ownerName, overrides = {}) => ({
+    code,
+    ownerUid,
+    ownerName,
+    templateType: "CINEMA",
+    title: "Midnight Screening",
+    names: "Alice & Bob",
+    location: "Roxy Theater",
+    extraDetail: "Row D Seat 4",
+    dateText: "Dec 23, 2026",
+    timeText: "09:30 PM",
+    message: "Best night",
+    backSideNote: "Saved forever",
+    fontStyle: "SERIF",
+    textAlign: "CENTER",
+    colorTheme: "CREAM_CLASSIC",
+    paperTexture: "SMOOTH",
+    edgeStyle: "NOTCHED",
+    washiSerialized: "",
+    moodTag: "JOYFUL",
+    waxSeal: "NONE",
+    waxEmblem: "HEART",
+    foilBorder: "NONE",
+    doodlesSerialized: "",
+    showBarcode: true,
+    showQrCode: true,
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  });
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("ticketCodes").doc(code).set(makePayload(ALICE_UID, "Alice")));
+  await assertFails(unauthDb.collection("ticketCodes").doc(code).get());
+
+  // Invalid code format denied
+  await assertFails(aliceDb.collection("ticketCodes").doc("short").set(makePayload(ALICE_UID, "Alice", { code: "short" })));
+  await assertFails(aliceDb.collection("ticketCodes").doc("a7k9m2x4p8q3").set(makePayload(ALICE_UID, "Alice", { code: "a7k9m2x4p8q3" })));
+
+  // Owner claims unique 12-char code
+  await assertSucceeds(aliceDb.collection("ticketCodes").doc(code).set(makePayload(ALICE_UID, "Alice")));
+
+  // Duplicate claim by Bob MUST fail
+  await assertFails(bobDb.collection("ticketCodes").doc(code).set(makePayload(BOB_UID, "Bob")));
+
+  // Any signed-in user can scan & get ticket details by exact 12-char code
+  await assertSucceeds(bobDb.collection("ticketCodes").doc(code).get());
+
+  // Enumeration / list denied
+  await assertFails(bobDb.collection("ticketCodes").get());
+
+  // Bob cannot overwrite or delete Alice's ticket code
+  await assertFails(bobDb.collection("ticketCodes").doc(code).update({ title: "Hijacked", updatedAt: ts }));
+  await assertFails(bobDb.collection("ticketCodes").doc(code).delete());
+
+  // Alice can update and later delete her own ticket code
+  await assertSucceeds(aliceDb.collection("ticketCodes").doc(code).update({ title: "Updated Title", updatedAt: ts }));
+  await assertSucceeds(aliceDb.collection("ticketCodes").doc(code).delete());
+});
+

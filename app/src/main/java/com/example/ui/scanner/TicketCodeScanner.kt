@@ -16,7 +16,11 @@ object TicketCodeScanner {
     ) {
         runCatching {
             val options = GmsBarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE, Barcode.FORMAT_CODE_39)
+                .setBarcodeFormats(
+                    Barcode.FORMAT_CODE_128,
+                    Barcode.FORMAT_QR_CODE,
+                    Barcode.FORMAT_CODE_39
+                )
                 .enableAutoZoom()
                 .build()
             val scanner = GmsBarcodeScanning.getClient(context, options)
@@ -37,18 +41,22 @@ object TicketCodeScanner {
         }
     }
 
+    fun normalizeScannedCode(rawCode: String): String =
+        rawCode.trim().uppercase(Locale.US).filter { it in 'A'..'Z' || it in '0'..'9' }
+
     fun findTicketByScannedCode(tickets: List<TicketDraft>, rawCode: String): TicketDraft? {
-        val cleaned = rawCode.trim().uppercase(Locale.US)
+        val rawUpper = rawCode.trim().uppercase(Locale.US)
+        val cleaned = normalizeScannedCode(rawCode)
         if (cleaned.isEmpty()) return null
         val digitsOnly = cleaned.filter { it.isDigit() }
         return tickets.firstOrNull { ticket ->
-            ticket.serialNumber.trim().uppercase(Locale.US) == cleaned
-        } ?: tickets.firstOrNull { ticket ->
             ticket.uniqueCode.uppercase(Locale.US) == cleaned
-        } ?: if (digitsOnly.length >= 4) {
+        } ?: tickets.firstOrNull { ticket ->
+            ticket.serialNumber.trim().uppercase(Locale.US) == rawUpper ||
+                normalizeScannedCode(ticket.serialNumber) == cleaned
+        } ?: if (cleaned.length < 12 && digitsOnly.length >= 4) {
             tickets.firstOrNull { ticket ->
-                ticket.serialNumber.filter { it.isDigit() }.endsWith(digitsOnly) ||
-                    ticket.uniqueCode == digitsOnly
+                ticket.serialNumber.filter { it.isDigit() }.endsWith(digitsOnly)
             }
         } else {
             null

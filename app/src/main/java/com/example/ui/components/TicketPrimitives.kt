@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -13,25 +14,33 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -52,8 +61,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.model.TicketDraft
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.oned.Code128Writer
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -177,33 +190,31 @@ fun DashedLineVertical(
     }
 }
 
-/** Standard Code 39 patterns (9 elements: alternating bar/space; 'n'=narrow, 'w'=wide). */
-private val CODE39_PATTERNS = mapOf(
-    '0' to "nnnwwnwnn", '1' to "wnnwnnnnw", '2' to "nnwwnnnnw", '3' to "wnwwnnnnn",
-    '4' to "nnnwwnnnw", '5' to "wnnwwnnnn", '6' to "nnwwwnnnn", '7' to "nnnwnnwnw",
-    '8' to "wnnwnnwnn", '9' to "nnwwnnwnn", 'A' to "wnnnnwnnw", 'B' to "nnwnnwnnw",
-    'C' to "wnwnnwnnn", 'D' to "nnnnwwnnw", 'E' to "wnnnwwnnn", 'F' to "nnwnwwnnn",
-    'G' to "nnnnnwwnw", 'H' to "wnnnnwwnn", 'I' to "nnwnnwwnn", 'J' to "nnnnwwwnn",
-    'K' to "wnnnnnnww", 'L' to "nnwnnnnww", 'M' to "wnwnnnnwn", 'N' to "nnnnwnnww",
-    'O' to "wnnnwnnwn", 'P' to "nnwnwnnwn", 'Q' to "nnnnnnwww", 'R' to "wnnnnnwwn",
-    'S' to "nnwnnnwwn", 'T' to "nnnnwnwwn", 'U' to "wwnnnnnnw", 'V' to "nwwnnnnnw",
-    'W' to "wwwnnnnnn", 'X' to "nwnnwnnnw", 'Y' to "wwnnwnnnn", 'Z' to "nwwnwnnnn",
-    '-' to "nwnnnnwnw", '.' to "wwnnnnwnn", ' ' to "nwwnnnwnn", '*' to "nwnnwnwnn"
-)
+/**
+ * Controls whether sensitive ticket codes (Code 128 barcode, QR code, and 12-char ID text)
+ * are currently revealed via device biometric / screen-lock authentication.
+ */
+val LocalTicketCodesUnlocked = compositionLocalOf { false }
 
-private val SIX_DIGIT_BARCODE_REGEX = Regex("""\d{6}""")
+/** Callback invoked when tapping a blurred barcode/QR or lock control to authenticate. */
+val LocalRequestUnlockTicketCodes = compositionLocalOf<(() -> Unit)?> { null }
 
-/** Extracts the unique 6-digit code (or sanitised Code 39 string) encoded inside a ticket barcode. */
+/** Callback invoked to manually re-blur ticket codes immediately. */
+val LocalLockTicketCodes = compositionLocalOf<(() -> Unit)?> { null }
+
+/** Sanitizes the code string encoded in both Code 128 barcode and QR code. */
 internal fun extractBarcodeValue(serialNumber: String): String {
-    val match = SIX_DIGIT_BARCODE_REGEX.findAll(serialNumber).lastOrNull()
-    if (match != null) return match.value
-    val cleaned = serialNumber.uppercase(Locale.US).filter { it in CODE39_PATTERNS && it != '*' }
-    return cleaned.take(10).ifBlank { "000000" }
+    val cleaned = serialNumber.trim().uppercase(Locale.US).filter { it in 'A'..'Z' || it in '0'..'9' }
+    return cleaned.take(TicketDraft.UNIQUE_CODE_LENGTH).ifBlank { "000000000000" }
 }
 
+private val LOCKED_BAR_WIDTHS = floatArrayOf(
+    2f, 1f, 3f, 2f, 1f, 2f, 4f, 1f, 2f, 3f, 1f, 2f, 2f, 1f, 3f, 2f, 1f, 3f, 2f, 1f, 2f, 3f, 2f
+)
+
 /**
- * Real scannable Code 39 barcode encoding the ticket's unique code with standard start/stop
- * guards and quiet zones.
+ * Real scannable ISO/IEC 15417 Code 128 barcode encoding the ticket's unique 12-character
+ * alphanumeric ID. Remains obscured and blurred until unlocked via phone/device unlock.
  */
 @Composable
 fun TicketBarcode(
@@ -211,42 +222,130 @@ fun TicketBarcode(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val encoded = remember(serialNumber) {
-        val value = extractBarcodeValue(serialNumber)
-        "*$value*"
-    }
-    Canvas(modifier = modifier) {
-        val wideRatio = 2.4f
-        val quietUnits = 4f
-        val interCharUnits = 1f
-        // Compute total width in narrow-module units
-        var totalUnits = quietUnits * 2f
-        encoded.forEachIndexed { idx, ch ->
-            val pattern = CODE39_PATTERNS[ch] ?: CODE39_PATTERNS['0']!!
-            for (c in pattern) {
-                totalUnits += if (c == 'w') wideRatio else 1f
-            }
-            if (idx != encoded.lastIndex) {
-                totalUnits += interCharUnits
-            }
-        }
-        val unitW = size.width / totalUnits
-        var x = quietUnits * unitW
-        encoded.forEachIndexed { idx, ch ->
-            val pattern = CODE39_PATTERNS[ch] ?: CODE39_PATTERNS['0']!!
-            pattern.forEachIndexed { elIdx, el ->
-                val elW = (if (el == 'w') wideRatio else 1f) * unitW
-                if (elIdx % 2 == 0) {
-                    drawRect(
-                        color = color,
-                        topLeft = Offset(x, 0f),
-                        size = Size(elW.coerceAtLeast(1f), size.height)
+    val isUnlocked = LocalTicketCodesUnlocked.current
+    val onUnlock = LocalRequestUnlockTicketCodes.current
+
+    if (!isUnlocked) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            color.copy(alpha = 0.06f),
+                            Color.White.copy(alpha = 0.42f),
+                            color.copy(alpha = 0.05f)
+                        )
+                    )
+                )
+                .then(
+                    if (onUnlock != null) {
+                        Modifier.clickable(onClick = onUnlock)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            // Soft, subtly blurred abstract bar mist — visually hints at a barcode
+            // while containing zero valid Code 128 start/stop/data patterns.
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .blur(5.dp)
+            ) {
+                val count = LOCKED_BAR_WIDTHS.size
+                val slotW = size.width / count
+                for (i in 0 until count) {
+                    val wFrac = (LOCKED_BAR_WIDTHS[i] / 4f).coerceIn(0.32f, 0.85f)
+                    val barW = slotW * wFrac
+                    val topPad = size.height * ((i * 7 % 5) * 0.055f)
+                    val barH = (size.height - topPad * 1.4f).coerceAtLeast(size.height * 0.42f)
+                    val barAlpha = 0.16f + ((i * 13) % 7) * 0.045f
+                    drawRoundRect(
+                        color = color.copy(alpha = barAlpha),
+                        topLeft = Offset(i * slotW + (slotW - barW) / 2f, topPad),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                     )
                 }
-                x += elW
             }
-            if (idx != encoded.lastIndex) {
-                x += interCharUnits * unitW
+            // Delicate diagonal frosted-glass sheen & scan-line break
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.36f),
+                            Color.White.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.38f)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height)
+                    )
+                )
+                val stripeGap = 10.dp.toPx()
+                var sx = -size.height
+                while (sx < size.width + size.height) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.24f),
+                        start = Offset(sx, size.height),
+                        end = Offset(sx + size.height, 0f),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                    sx += stripeGap
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = color.copy(alpha = 0.82f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier.size(20.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = "Unlock barcode with device lock",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val matrix = remember(serialNumber) {
+        val value = extractBarcodeValue(serialNumber)
+        runCatching {
+            Code128Writer().encode(
+                value,
+                BarcodeFormat.CODE_128,
+                0,
+                1,
+                mapOf(EncodeHintType.MARGIN to 0)
+            )
+        }.getOrNull()
+    }
+    Canvas(modifier = modifier) {
+        val bits = matrix ?: return@Canvas
+        val cols = bits.width.coerceAtLeast(1)
+        val quietModules = 4f
+        val moduleW = size.width / (cols + quietModules * 2f)
+        val startX = quietModules * moduleW
+        var runStart = -1
+        for (x in 0..cols) {
+            val isDark = x < cols && bits.get(x, 0)
+            if (isDark && runStart == -1) {
+                runStart = x
+            } else if (!isDark && runStart != -1) {
+                drawRect(
+                    color = color,
+                    topLeft = Offset(startX + runStart * moduleW, 0f),
+                    size = Size((x - runStart) * moduleW + 0.35f, size.height)
+                )
+                runStart = -1
             }
         }
     }
@@ -294,48 +393,141 @@ fun ScaledTicketPreview(
     }
 }
 
-/** Decorative vintage QR stamp derived deterministically from the serial number. */
+/**
+ * Real scannable ISO/IEC 18004 QR Code encoding the exact same 12-character alphanumeric ID
+ * as the ticket's Code 128 barcode. Remains obscured and blurred until unlocked via device unlock.
+ */
 @Composable
 fun TicketQrStamp(
     serialNumber: String,
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val grid = 9
-        val cell = size.width / grid
-        val seed = serialNumber.hashCode()
+    val isUnlocked = LocalTicketCodesUnlocked.current
+    val onUnlock = LocalRequestUnlockTicketCodes.current
 
-        // Corner finder frames
-        fun drawFinder(col: Int, row: Int) {
-            drawRect(
-                color = color,
-                topLeft = Offset(col * cell, row * cell),
-                size = Size(cell * 3, cell * 3),
-                style = Stroke(width = cell * 0.45f)
-            )
-            drawRect(
-                color = color,
-                topLeft = Offset((col + 0.9f) * cell, (row + 0.9f) * cell),
-                size = Size(cell * 1.2f, cell * 1.2f)
-            )
+    if (!isUnlocked) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            color.copy(alpha = 0.06f),
+                            Color.White.copy(alpha = 0.42f),
+                            color.copy(alpha = 0.05f)
+                        )
+                    )
+                )
+                .then(
+                    if (onUnlock != null) {
+                        Modifier.clickable(onClick = onUnlock)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            // Soft frosted dot-mosaic without QR finder squares so no scanner can detect or lock on.
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp)
+                    .blur(4.5.dp)
+            ) {
+                val grid = 6
+                val cell = size.width / grid
+                for (r in 0 until grid) {
+                    for (c in 0 until grid) {
+                        val seed = (r * 11 + c * 7 + r * c * 3) % 10
+                        if (seed >= 3) {
+                            val dotSize = cell * (0.48f + (seed % 3) * 0.14f)
+                            val dotAlpha = 0.14f + (seed % 5) * 0.065f
+                            val cx = c * cell + cell / 2f
+                            val cy = r * cell + cell / 2f
+                            drawRoundRect(
+                                color = color.copy(alpha = dotAlpha),
+                                topLeft = Offset(cx - dotSize / 2f, cy - dotSize / 2f),
+                                size = Size(dotSize, dotSize),
+                                cornerRadius = CornerRadius(dotSize * 0.42f, dotSize * 0.42f)
+                            )
+                        }
+                    }
+                }
+            }
+            // Diagonal frosted-glass glaze over the soft mosaic
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = 0.38f)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height)
+                    )
+                )
+                val stripeGap = 9.dp.toPx()
+                var sx = -size.height
+                while (sx < size.width + size.height) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.22f),
+                        start = Offset(sx, size.height),
+                        end = Offset(sx + size.height, 0f),
+                        strokeWidth = 1.8.dp.toPx()
+                    )
+                    sx += stripeGap
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = color.copy(alpha = 0.82f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier.size(19.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = "Unlock QR code with device lock",
+                        tint = Color.White,
+                        modifier = Modifier.size(10.5.dp)
+                    )
+                }
+            }
         }
-        drawFinder(0, 0)
-        drawFinder(grid - 3, 0)
-        drawFinder(0, grid - 3)
+        return
+    }
 
-        for (r in 0 until grid) {
-            for (c in 0 until grid) {
-                val inTopLeft = r < 3 && c < 3
-                val inTopRight = r < 3 && c >= grid - 3
-                val inBottomLeft = r >= grid - 3 && c < 3
-                if (inTopLeft || inTopRight || inBottomLeft) continue
-                val h = abs((seed * 19 + r * 37 + c * 53))
-                if (h % 2 == 0) {
+    val matrix = remember(serialNumber) {
+        val value = extractBarcodeValue(serialNumber)
+        runCatching {
+            QRCodeWriter().encode(
+                value,
+                BarcodeFormat.QR_CODE,
+                0,
+                0,
+                mapOf(
+                    EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                    EncodeHintType.MARGIN to 0
+                )
+            )
+        }.getOrNull()
+    }
+    Canvas(modifier = modifier) {
+        val bits = matrix ?: return@Canvas
+        val cols = bits.width.coerceAtLeast(1)
+        val rows = bits.height.coerceAtLeast(1)
+        val cellW = size.width / cols
+        val cellH = size.height / rows
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                if (bits.get(c, r)) {
                     drawRect(
                         color = color,
-                        topLeft = Offset(c * cell + cell * 0.1f, r * cell + cell * 0.1f),
-                        size = Size(cell * 0.8f, cell * 0.8f)
+                        topLeft = Offset(c * cellW, r * cellH),
+                        size = Size(cellW + 0.35f, cellH + 0.35f)
                     )
                 }
             }

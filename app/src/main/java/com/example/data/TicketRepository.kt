@@ -29,6 +29,7 @@ interface TicketRepository {
     suspend fun getFavoriteOrLatest(): TicketDraft?
     suspend fun getByRemoteId(remoteId: String): TicketDraft?
     suspend fun getBySerialNumber(serialNumber: String): TicketDraft?
+    suspend fun getAllSerialNumbers(): List<String>
     suspend fun saveTicket(draft: TicketDraft): Long
     suspend fun setFavorite(id: Long, favorite: Boolean)
     suspend fun updateVoiceNote(id: Long, path: String?, durationMs: Long)
@@ -38,6 +39,7 @@ interface TicketRepository {
     suspend fun markEventCompleted(id: Long)
     suspend fun updateDoodles(id: Long, doodles: String)
     suspend fun updateCoordinates(id: Long, latitude: Double, longitude: Double)
+    suspend fun updateSerialNumber(id: Long, serialNumber: String)
     suspend fun markSynced(id: Long, remoteId: String, syncedAt: Long)
     suspend fun deleteVoiceNoteFile(path: String?)
     suspend fun moveToRecycleBin(id: Long)
@@ -86,6 +88,9 @@ class LocalTicketRepository(
     override suspend fun getBySerialNumber(serialNumber: String): TicketDraft? =
         dao.getBySerialNumber(serialNumber)?.toDomain()
 
+    override suspend fun getAllSerialNumbers(): List<String> =
+        dao.getAllSerialNumbers()
+
     override suspend fun saveTicket(draft: TicketDraft): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val persistedPaths = draft.photoPaths.mapNotNull { path ->
@@ -133,6 +138,10 @@ class LocalTicketRepository(
 
     override suspend fun updateCoordinates(id: Long, latitude: Double, longitude: Double) {
         dao.updateCoordinates(id, latitude, longitude)
+    }
+
+    override suspend fun updateSerialNumber(id: Long, serialNumber: String) {
+        dao.updateSerialNumber(id, serialNumber, System.currentTimeMillis())
     }
 
     override suspend fun markSynced(id: Long, remoteId: String, syncedAt: Long) {

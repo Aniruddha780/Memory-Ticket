@@ -15,9 +15,11 @@ import com.example.data.ai.PhotoAiState
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.UserPreferences
 import com.example.data.remote.GiftEnvelopeRepository
+import com.example.data.remote.ScannedTicketRecord
 import com.example.data.remote.SharedAlbumRepository
 import com.example.data.remote.SyncedAlbumRecord
 import com.example.data.remote.SyncedTicketRecord
+import com.example.data.remote.TicketCodeRegistryRepository
 import com.example.data.remote.TicketSyncRepository
 import com.example.data.remote.UserProfileRepository
 import com.example.model.AlbumAccentInk
@@ -57,6 +59,7 @@ class TicketMemoriesViewModel(
     private val ticketSyncRepository: TicketSyncRepository? = null,
     private val sharedAlbumRepository: SharedAlbumRepository? = null,
     private val giftEnvelopeRepository: GiftEnvelopeRepository? = null,
+    private val ticketCodeRegistryRepository: TicketCodeRegistryRepository? = null,
     private val metadataExtractor: PhotoMetadataExtractor? = null,
     private val photoAiAnalyzer: PhotoAiAnalyzer = PhotoAiAnalyzer(),
     private val onWidgetRefresh: () -> Unit = {}
@@ -563,6 +566,39 @@ class TicketMemoriesViewModel(
         _currentDraft.value = transform(_currentDraft.value)
     }
 
+    private suspend fun allocateLocallyUniqueCode(
+        preferred: String? = null,
+        excludingTicketId: Long = 0L,
+        extraUsed: MutableSet<String>? = null
+    ): String {
+        val existingSerials = repository.getAllSerialNumbers()
+            .map { it.trim().uppercase(java.util.Locale.US) }
+            .toMutableSet()
+        if (excludingTicketId != 0L) {
+            val current = repository.getTicket(excludingTicketId)?.serialNumber?.trim()?.uppercase(java.util.Locale.US)
+            if (current != null) existingSerials.remove(current)
+        }
+        if (extraUsed != null) existingSerials.addAll(extraUsed)
+        val cleanPreferred = preferred?.trim()?.uppercase(java.util.Locale.US)
+        if (cleanPreferred != null &&
+            TicketDraft.isValidUniqueCode(cleanPreferred) &&
+            cleanPreferred !in existingSerials
+        ) {
+            extraUsed?.add(cleanPreferred)
+            return cleanPreferred
+        }
+        repeat(32) {
+            val candidate = TicketDraft.generateUniqueCode()
+            if (candidate !in existingSerials) {
+                extraUsed?.add(candidate)
+                return candidate
+            }
+        }
+        val fallback = TicketDraft.generateUniqueCode()
+        extraUsed?.add(fallback)
+        return fallback
+    }
+
     fun saveCurrentDraft(onSaved: (Long) -> Unit = {}) {
         if (_isSaving.value) return
         val draft = _currentDraft.value
@@ -574,8 +610,13 @@ class TicketMemoriesViewModel(
         viewModelScope.launch {
             _isSaving.value = true
             runCatching {
-                val id = repository.saveTicket(draft)
-                val savedDraft = draft.copy(id = id)
+                val uniqueSerial = allocateLocallyUniqueCode(
+                    preferred = draft.serialNumber,
+                    excludingTicketId = draft.id
+                )
+                val normalizedDraft = draft.copy(serialNumber = uniqueSerial)
+                val id = repository.saveTicket(normalizedDraft)
+                val savedDraft = normalizedDraft.copy(id = id)
                 _currentDraft.value = savedDraft
                 _editingOriginalDraft.value = savedDraft
                 onWidgetRefresh()
@@ -595,12 +636,28 @@ class TicketMemoriesViewModel(
 
     private fun pushTicketToCloudAsync(ticket: TicketDraft) {
         val syncRepo = ticketSyncRepository ?: return
-        if (_authSession.value.userId == null) return
+        val uid = _authSession.value.userId ?: return
         viewModelScope.launch {
-            val albumRemoteId = ticket.albumId?.let { albumRepository?.getById(it)?.remoteId }
-            syncRepo.upsertTicket(ticket, albumRemoteId = albumRemoteId).onSuccess { remoteId ->
-                repository.markSynced(ticket.id, remoteId, System.currentTimeMillis())
-                if (_currentDraft.value.id == ticket.id) {
+            var ticketToSync = ticket
+            val registry = ticketCodeRegistryRepository
+            if (registry != null && uid.isNotBlank()) {
+                val ownerName = _authSession.value.displayName
+                    .ifBlank { preferences.value.displayName }
+                    .ifBlank { "Memory Keeper" }
+                registry.claimOrUpdateCode(ticketToSync, ownerName).onSuccess { claimedCode ->
+                    if (claimedCode != ticketToSync.serialNumber) {
+                        ticketToSync = ticketToSync.copy(serialNumber = claimedCode)
+                        repository.updateSerialNumber(ticket.id, claimedCode)
+                        if (_currentDraft.value.id == ticket.id) {
+                            _currentDraft.value = _currentDraft.value.copy(serialNumber = claimedCode)
+                        }
+                    }
+                }
+            }
+            val albumRemoteId = ticketToSync.albumId?.let { albumRepository?.getById(it)?.remoteId }
+            syncRepo.upsertTicket(ticketToSync, albumRemoteId = albumRemoteId).onSuccess { remoteId ->
+                repository.markSynced(ticketToSync.id, remoteId, System.currentTimeMillis())
+                if (_currentDraft.value.id == ticketToSync.id) {
                     _currentDraft.value = _currentDraft.value.copy(
                         remoteId = remoteId,
                         lastSyncedAt = System.currentTimeMillis()
@@ -814,8 +871,11 @@ class TicketMemoriesViewModel(
             val existing = repository.getTicket(id)
             repository.deleteTicket(id)
             onWidgetRefresh()
-            if (_authSession.value.userId != null && !existing?.remoteId.isNullOrBlank()) {
-                ticketSyncRepository?.deleteTicket(existing!!.remoteId!!)
+            if (_authSession.value.userId != null) {
+                if (!existing?.remoteId.isNullOrBlank()) {
+                    ticketSyncRepository?.deleteTicket(existing!!.remoteId!!)
+                }
+                existing?.serialNumber?.let { ticketCodeRegistryRepository?.releaseCode(it) }
             }
             _toastMessage.value = "Deleted Forever | Ticket permanently removed."
         }
@@ -829,6 +889,7 @@ class TicketMemoriesViewModel(
                     if (!ticket.remoteId.isNullOrBlank()) {
                         ticketSyncRepository?.deleteTicket(ticket.remoteId)
                     }
+                    ticketCodeRegistryRepository?.releaseCode(ticket.serialNumber)
                 }
             }
             _toastMessage.value = "Recycle Bin Emptied | All deleted tickets were permanently removed."
@@ -1041,14 +1102,16 @@ class TicketMemoriesViewModel(
             val ticketsById = savedTickets.value.associateBy { it.id }
             val now = System.currentTimeMillis()
             var count = 0
+            val usedCodes = mutableSetOf<String>()
             ticketIds.forEach { id ->
                 val original = ticketsById[id] ?: repository.getTicket(id) ?: return@forEach
                 val baseTitle = original.title.ifBlank { original.templateType.shortName }
                 val copyTitle = if (baseTitle.endsWith(" (Copy)")) baseTitle else "$baseTitle (Copy)"
+                val uniqueCode = allocateLocallyUniqueCode(extraUsed = usedCodes)
                 val duplicate = original.copy(
                     id = 0L,
                     title = copyTitle,
-                    serialNumber = TicketDraft.generateSerial(original.templateType.serialPrefix),
+                    serialNumber = uniqueCode,
                     remoteId = null,
                     lastSyncedAt = 0L,
                     createdAt = now + count,
@@ -1270,8 +1333,10 @@ class TicketMemoriesViewModel(
     ) {
         viewModelScope.launch {
             runCatching {
+                val uniqueCode = allocateLocallyUniqueCode()
                 val cleanDraft = draft.copy(
                     id = 0L,
+                    serialNumber = uniqueCode,
                     remoteId = null,
                     lastSyncedAt = 0L,
                     updatedAt = System.currentTimeMillis(),
@@ -1287,6 +1352,60 @@ class TicketMemoriesViewModel(
                 onSaved(savedId)
             }.onFailure {
                 _toastMessage.value = "Save Failed | Could not save this gift ticket right now."
+            }
+        }
+    }
+
+    fun lookupScannedTicket(
+        rawCode: String,
+        onResult: (ScannedTicketRecord?) -> Unit
+    ) {
+        val registry = ticketCodeRegistryRepository
+        if (registry == null) {
+            _toastMessage.value = "Lookup Unavailable | Cloud lookup is not available right now."
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            registry.lookupCode(rawCode).onSuccess { record ->
+                if (record == null) {
+                    _toastMessage.value = "No Match Found | No ticket exists for code \"$rawCode\"."
+                }
+                onResult(record)
+            }.onFailure { err ->
+                _toastMessage.value = "Lookup Failed | ${err.localizedMessage ?: "Could not check this ticket code."}"
+                onResult(null)
+            }
+        }
+    }
+
+    fun saveScannedTicketCopy(
+        record: ScannedTicketRecord,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val uniqueCode = allocateLocallyUniqueCode()
+                val cleanDraft = record.draft.copy(
+                    id = 0L,
+                    serialNumber = uniqueCode,
+                    remoteId = null,
+                    lastSyncedAt = 0L,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                    deletedAtEpochMs = null,
+                    isArchived = false
+                )
+                val savedId = repository.saveTicket(cleanDraft)
+                val saved = cleanDraft.copy(id = savedId)
+                _currentDraft.value = saved
+                _editingOriginalDraft.value = saved
+                onWidgetRefresh()
+                pushTicketToCloudAsync(saved)
+                _toastMessage.value = "Ticket Saved | Saved a copy with your own unique ID $uniqueCode."
+                onSaved(savedId)
+            }.onFailure {
+                _toastMessage.value = "Save Failed | Could not save this scanned ticket."
             }
         }
     }

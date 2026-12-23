@@ -73,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,7 +116,6 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TicketEditorScreen
 import com.example.ui.screens.TicketPreviewScreen
-import com.example.ui.screens.TrainLoadingScreen
 import com.example.ui.screens.WelcomeTermsScreen
 import java.io.File
 import java.util.UUID
@@ -133,7 +133,9 @@ import com.example.data.remote.ChatConversation
 import com.example.data.remote.ChatInvitePreview
 import com.example.data.remote.ChatRepository
 import com.example.data.remote.GiftEnvelopeRepository
+import com.example.data.remote.ScannedTicketRecord
 import com.example.data.remote.SharedAlbumRepository
+import com.example.data.remote.TicketCodeRegistryRepository
 import com.example.data.remote.TicketSyncRepository
 import com.example.data.remote.UserProfileRepository
 import com.example.notifications.AnniversaryReminderManager
@@ -142,9 +144,14 @@ import com.example.model.TicketDraft
 import com.example.ui.audio.TactileSoundEngine
 import com.example.ui.components.AlbumEditorDialog
 import com.example.ui.components.GiftEnvelopeRevealDialog
+import com.example.ui.components.LocalLockTicketCodes
+import com.example.ui.components.LocalRequestUnlockTicketCodes
+import com.example.ui.components.LocalTicketCodesUnlocked
 import com.example.ui.components.MemoriesLockGate
+import com.example.ui.components.ScannedTicketDetailsDialog
 import com.example.ui.components.TicketDeleteAnimationOverlay
 import com.example.ui.screens.TicketWrappedDialog
+import com.example.ui.security.MemoriesLockHelper
 import com.example.ui.theme.TicketMemoriesTheme
 import com.example.widget.CountdownWidgetUpdater
 import com.example.widget.OnThisDayWidgetUpdater
@@ -225,6 +232,7 @@ fun TicketMemoriesApp(
                     ticketSyncRepository = TicketSyncRepository(db),
                     sharedAlbumRepository = SharedAlbumRepository(db),
                     giftEnvelopeRepository = GiftEnvelopeRepository(db),
+                    ticketCodeRegistryRepository = TicketCodeRegistryRepository(db),
                     metadataExtractor = PhotoMetadataExtractor(app),
                     onWidgetRefresh = {
                         TicketWidgetUpdater.refreshAll(app)
@@ -275,6 +283,7 @@ fun TicketMemoriesApp(
     var showWrappedDialog by remember { mutableStateOf(false) }
     var showGlobalNewAlbumDialog by remember { mutableStateOf(false) }
     var receivedGiftState by remember { mutableStateOf<Pair<String, TicketDraft>?>(null) }
+    var scannedTicketState by remember { mutableStateOf<ScannedTicketRecord?>(null) }
     var selectedMemoryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingBatchDeleteIds by remember { mutableStateOf<Set<Long>?>(null) }
     var animatingBatchDeleteState by remember { mutableStateOf<Pair<Set<Long>, List<TicketDraft>>?>(null) }
@@ -330,15 +339,34 @@ fun TicketMemoriesApp(
     }
     val isMemoriesLockActive = preferences.memoriesLockEnabled && preferences.hasMemoriesPin
     var isMemoriesUnlocked by rememberSaveable { mutableStateOf(false) }
+    var areTicketCodesUnlocked by remember { mutableStateOf(false) }
     var deferredDeepLinkTicketId by rememberSaveable { mutableStateOf<Long?>(null) }
     var autoStartScanner by rememberSaveable { mutableStateOf(false) }
     var autoTearVoiceForPreview by rememberSaveable { mutableStateOf(false) }
 
-    // Automatically re-lock Memories when app goes to background
+    val requestUnlockTicketCodes: () -> Unit = remember(context) {
+        {
+            val activity = MemoriesLockHelper.findFragmentActivity(context)
+            if (activity == null) {
+                viewModel.showToast("Unlock Unavailable | Please try again from the app window.")
+            } else {
+                MemoriesLockHelper.launchDeviceUnlockPrompt(
+                    activity = activity,
+                    onSuccess = { areTicketCodesUnlocked = true },
+                    onError = viewModel::showToast
+                )
+            }
+        }
+    }
+
+    // Automatically re-lock Memories (if enabled) and ticket codes whenever app goes to background
     DisposableEffect(lifecycleOwner, isMemoriesLockActive) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && isMemoriesLockActive) {
-                isMemoriesUnlocked = false
+            if (event == Lifecycle.Event.ON_STOP) {
+                areTicketCodesUnlocked = false
+                if (isMemoriesLockActive) {
+                    isMemoriesUnlocked = false
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -662,21 +690,15 @@ fun TicketMemoriesApp(
         }
     }
 
-    var showOpeningLoader by rememberSaveable { mutableStateOf(true) }
-
     TicketMemoriesTheme(themeMode = AppThemeMode.PAPER_WARM) {
+        CompositionLocalProvider(
+            LocalTicketCodesUnlocked provides areTicketCodesUnlocked,
+            LocalRequestUnlockTicketCodes provides requestUnlockTicketCodes,
+            LocalLockTicketCodes provides { areTicketCodesUnlocked = false }
+        ) {
         if (!hasAcceptedTerms) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                WelcomeTermsScreen(onAccepted = viewModel::acceptTerms)
-                AnimatedVisibility(
-                    visible = showOpeningLoader,
-                    exit = fadeOut(tween(420, easing = FastOutSlowInEasing)),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    TrainLoadingScreen(onFinished = { showOpeningLoader = false })
-                }
-            }
-            return@TicketMemoriesTheme
+            WelcomeTermsScreen(onAccepted = viewModel::acceptTerms)
+            return@CompositionLocalProvider
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -934,6 +956,11 @@ fun TicketMemoriesApp(
                                 onSignInWithGoogle = onSignInWithGoogle,
                                 onPublishSharedAlbum = viewModel::publishSharedAlbum,
                                 onJoinSharedAlbum = viewModel::joinSharedAlbumByCode,
+                                onLookupScannedCode = { rawCode ->
+                                    viewModel.lookupScannedTicket(rawCode) { record ->
+                                        if (record != null) scannedTicketState = record
+                                    }
+                                },
                                 onShowMessage = viewModel::showToast
                             )
                         }
@@ -1638,13 +1665,21 @@ fun TicketMemoriesApp(
                 )
             }
 
-            AnimatedVisibility(
-                visible = showOpeningLoader,
-                exit = fadeOut(tween(420, easing = FastOutSlowInEasing)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                TrainLoadingScreen(onFinished = { showOpeningLoader = false })
+            scannedTicketState?.let { record ->
+                ScannedTicketDetailsDialog(
+                    record = record,
+                    onSaveCopy = {
+                        scannedTicketState = null
+                        viewModel.saveScannedTicketCopy(record) {
+                            navController.navigate(TicketRoutes.PREVIEW) {
+                                launchSingleTop = true
+                            }
+                        }
+                    },
+                    onDismiss = { scannedTicketState = null }
+                )
             }
+        }
         }
     }
 }

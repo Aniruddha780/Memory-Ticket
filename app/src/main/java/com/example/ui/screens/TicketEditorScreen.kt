@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
@@ -554,27 +555,63 @@ fun TicketEditorScreen(
                             .testTag("editor_back_note_input")
                     )
                     Spacer(Modifier.height(10.dp))
+                    val codesUnlocked = com.example.ui.components.LocalTicketCodesUnlocked.current
+                    val onUnlockCodes = com.example.ui.components.LocalRequestUnlockTicketCodes.current
+                    val onLockCodes = com.example.ui.components.LocalLockTicketCodes.current
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
-                            value = draft.serialNumber,
-                            onValueChange = { v -> onUpdateDraft { it.copy(serialNumber = v) } },
-                            label = { Text("Ticket serial number") },
+                            value = if (codesUnlocked) draft.serialNumber else "••••••••••••",
+                            onValueChange = { v ->
+                                if (codesUnlocked) {
+                                    val cleaned = TicketDraft.normalizeCodeInput(v)
+                                    onUpdateDraft { it.copy(serialNumber = cleaned) }
+                                }
+                            },
+                            readOnly = !codesUnlocked,
+                            label = { Text("Unique ID (12-char Code 128 & QR)") },
+                            supportingText = {
+                                Text(
+                                    text = if (codesUnlocked) {
+                                        "Shared by both barcode and QR code. Duplicates are auto-replaced."
+                                    } else {
+                                        "Tap lock icon to unlock with device security. Duplicates are auto-replaced."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        if (codesUnlocked) onLockCodes?.invoke() else onUnlockCodes?.invoke()
+                                    },
+                                    modifier = Modifier.testTag("editor_toggle_code_lock_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (codesUnlocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                        contentDescription = if (codesUnlocked) "Hide unique ID" else "Unlock unique ID with device security",
+                                        tint = if (codesUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = fieldColors,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("editor_unique_code_input")
                         )
                         Spacer(Modifier.width(6.dp))
                         IconButton(
                             onClick = {
                                 onUpdateDraft {
-                                    it.copy(serialNumber = TicketDraft.generateSerial(it.templateType.serialPrefix))
+                                    it.copy(serialNumber = TicketDraft.generateUniqueCode())
                                 }
-                            }
+                            },
+                            modifier = Modifier.testTag("editor_regenerate_code_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Generate new serial number",
+                                contentDescription = "Generate new unique 12-character code",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }

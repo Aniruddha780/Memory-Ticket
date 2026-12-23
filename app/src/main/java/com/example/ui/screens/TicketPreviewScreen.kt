@@ -37,6 +37,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +70,9 @@ import com.example.ui.components.CapturableTicketContainer
 import com.example.ui.components.DoodlePadDialog
 import com.example.ui.components.FlippableTicketStage
 import com.example.ui.components.GiftEnvelopeRevealDialog
+import com.example.ui.components.LocalLockTicketCodes
+import com.example.ui.components.LocalRequestUnlockTicketCodes
+import com.example.ui.components.LocalTicketCodesUnlocked
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.TearableVoiceStub
 import com.example.ui.components.TicketBackArtwork
@@ -179,12 +184,30 @@ fun TicketPreviewScreen(
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
+                val codesUnlocked = LocalTicketCodesUnlocked.current
+                val onUnlockCodes = LocalRequestUnlockTicketCodes.current
+                val onLockCodes = LocalLockTicketCodes.current
                 Text(
-                    text = draft.serialNumber,
+                    text = if (codesUnlocked) draft.serialNumber else "•••• •••• ••••",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.clickable(enabled = !codesUnlocked && onUnlockCodes != null) {
+                        onUnlockCodes?.invoke()
+                    }
                 )
                 Row {
+                    IconButton(
+                        onClick = {
+                            if (codesUnlocked) onLockCodes?.invoke() else onUnlockCodes?.invoke()
+                        },
+                        modifier = Modifier.testTag("preview_toggle_codes_lock_button")
+                    ) {
+                        Icon(
+                            imageVector = if (codesUnlocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                            contentDescription = if (codesUnlocked) "Hide ticket codes" else "Unlock barcode & QR",
+                            tint = if (codesUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                     if (draft.id != 0L) {
                         IconButton(onClick = onToggleFavorite) {
                             Icon(

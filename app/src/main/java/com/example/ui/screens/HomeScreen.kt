@@ -124,26 +124,20 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier.testTag("home_notifications_button")
                         ) {
-                            IconButton(
-                                onClick = onOpenNotifications,
-                                modifier = Modifier.testTag("home_notifications_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Notifications,
-                                    contentDescription = if (unreadNotificationCount > 0) {
-                                        "Notifications, $unreadNotificationCount unread"
-                                    } else {
-                                        "Notifications"
-                                    },
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = if (unreadNotificationCount > 0) {
+                                    "Notifications, $unreadNotificationCount unread"
+                                } else {
+                                    "Notifications"
+                                },
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                         if (unreadNotificationCount > 0) {
                             Surface(

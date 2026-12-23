@@ -119,6 +119,7 @@ dependencies {
   implementation(libs.googleid)
   implementation(libs.androidx.biometric)
   implementation(libs.play.services.code.scanner)
+  implementation(libs.zxing.core)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
