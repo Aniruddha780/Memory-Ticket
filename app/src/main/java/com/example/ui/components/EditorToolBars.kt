@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.Approval
@@ -187,8 +186,7 @@ fun EditorSubToolOptionBar(
                     onClick = onBack,
                     modifier = Modifier.testTag("editor_subtool_back_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    ModernBackIcon(
                         contentDescription = "Back to tool bar",
                         tint = MaterialTheme.colorScheme.onBackground
                     )

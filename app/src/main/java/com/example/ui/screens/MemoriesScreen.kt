@@ -33,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ConfirmationNumber
@@ -92,6 +91,7 @@ import com.example.ui.components.JoinSharedAlbumDialog
 import com.example.ui.components.MemoriesAnalytics
 import com.example.ui.components.MemoriesTerminusFooter
 import com.example.ui.components.OnThisDayCard
+import com.example.ui.components.ModernBackIcon
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.RailwayAlbumItem
 import com.example.ui.components.RailwayTicketItem
@@ -396,8 +396,7 @@ fun MemoriesScreen(
                             },
                             modifier = Modifier.testTag("album_detail_back_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            ModernBackIcon(
                                 contentDescription = "Back to albums",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )

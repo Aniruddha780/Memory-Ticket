@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.telephony.TelephonyManager
+import java.util.Locale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,9 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.Button
@@ -49,8 +52,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -67,8 +78,9 @@ import com.example.data.remote.AppNotification
 import com.example.data.remote.ChatRepository
 import com.example.ui.components.ChatAvatar
 import com.example.ui.components.ChatPalette
-import com.example.ui.components.FindFriendsSetupDialog
-import com.example.ui.components.InviteLinkDialog
+import com.example.ui.components.InviteContactsSearchSheet
+import com.example.ui.components.InviteFriendsBottomSheet
+import com.example.ui.components.ModernBackIcon
 import com.example.ui.components.NewMessageComposeSheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,6 +91,7 @@ fun ChatInboxScreen(
     chatRepository: ChatRepository,
     currentUserId: String?,
     currentUserName: String,
+    currentUserEmail: String = "",
     currentUserPhotoUrl: String,
     onSignInWithGoogle: () -> Unit,
     onOpenConversation: (LocalConversationEntity) -> Unit,
@@ -96,20 +109,13 @@ fun ChatInboxScreen(
     var isSearchingDirectory by remember { mutableStateOf(false) }
     var showPeopleDialog by remember { mutableStateOf(false) }
     var showInviteDialog by remember { mutableStateOf(false) }
+    var showInviteContactsSearch by remember { mutableStateOf(false) }
     var showAllActivity by remember { mutableStateOf(false) }
     var showAllMessages by remember { mutableStateOf(false) }
     var isJoiningByLink by remember { mutableStateOf(false) }
-    var showPhoneSetupDialog by remember { mutableStateOf(false) }
-    var isSavingPhone by remember { mutableStateOf(false) }
 
     val contactPrefs = remember(context) {
         context.getSharedPreferences("tm_contact_discovery", Context.MODE_PRIVATE)
-    }
-    var hasOwnPhoneHash by remember(currentUserId) {
-        mutableStateOf(
-            currentUserId != null &&
-                !contactPrefs.getString("phone_hash_$currentUserId", null).isNullOrBlank()
-        )
     }
 
     // Permanent, unique personal invite link computed instantly in 0ms from user UID
@@ -157,6 +163,18 @@ fun ChatInboxScreen(
     val visibleSuggestions = if (showAllActivity) activitySuggestions else activitySuggestions.take(2)
     val visibleConversations = if (showAllMessages) conversations else conversations.take(8)
     val visibleUpdates = remember(notifications) { notifications.take(6) }
+    val quickSharePeople = remember(conversations, suggestedPeople) {
+        val convPeers = conversations
+            .filter { !it.isGroup && it.peerUid.isNotBlank() }
+            .map {
+                DirectoryUser(
+                    userId = it.peerUid,
+                    displayName = it.title,
+                    photoUrl = it.peerPhotoUrl
+                )
+            }
+        (convPeers + suggestedPeople).distinctBy { it.userId }
+    }
 
     val startChatWithUser: (DirectoryUser) -> Unit = { user ->
         if (e2eeEngine != null) {
@@ -231,8 +249,7 @@ fun ChatInboxScreen(
                             .align(Alignment.CenterStart)
                             .testTag("inbox_back_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        ModernBackIcon(
                             contentDescription = "Back",
                             tint = ChatPalette.PrimaryBrown
                         )
@@ -241,7 +258,11 @@ fun ChatInboxScreen(
 
                 Text(
                     text = "Inbox",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.sp
+                    ),
                     color = ChatPalette.PrimaryBrown,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -255,10 +276,9 @@ fun ChatInboxScreen(
                             .align(Alignment.CenterEnd)
                             .testTag("inbox_compose_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.BorderColor,
-                            contentDescription = "New message",
-                            tint = ChatPalette.PrimaryBrown
+                        ComposePencilIcon(
+                            tint = ChatPalette.PrimaryBrown,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -393,84 +413,109 @@ fun ChatInboxScreen(
             onShareInviteLink = shareInviteLinkAction,
             onInviteContact = { contact ->
                 val text = "Hey ${contact.displayName}! ${ChatRepository.buildInviteShareText(personalInviteLink)}"
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, text)
-                }
-                context.startActivity(Intent.createChooser(share, "Invite ${contact.displayName}"))
+                openWhatsAppInvite(
+                    context = context,
+                    rawPhone = contact.phoneNumber,
+                    message = text,
+                    fallbackTitle = "Invite ${contact.displayName}"
+                )
             },
             onJoinByLink = joinByInviteLink,
             onLoadContactMatches = { hashes ->
                 e2eeEngine.findContactsOnApp(hashes).getOrDefault(emptyList())
             },
-            hasOwnPhoneHash = hasOwnPhoneHash,
-            onOpenPhoneSetup = {
-                showPeopleDialog = false
-                showPhoneSetupDialog = true
-            },
             onDismiss = { showPeopleDialog = false }
         )
     }
 
-    if (showPhoneSetupDialog && e2eeEngine != null && currentUserId != null) {
-        FindFriendsSetupDialog(
-            title = "Add your phone number",
-            isSaving = isSavingPhone,
-            showSkipButton = true,
-            onConfirm = { phone, _ ->
-                if (phone.isBlank()) {
-                    showPhoneSetupDialog = false
-                    showPeopleDialog = true
-                    return@FindFriendsSetupDialog
-                }
-                isSavingPhone = true
-                scope.launch {
-                    e2eeEngine.updateOwnPhoneHash(phone)
-                        .onSuccess { hash ->
-                            contactPrefs.edit()
-                                .putString("phone_hash_$currentUserId", hash)
-                                .putBoolean("contact_setup_done_$currentUserId", true)
-                                .apply()
-                            hasOwnPhoneHash = true
-                            showPhoneSetupDialog = false
-                            showPeopleDialog = true
-                            onShowMessage("Saved | Friends in your contacts can now find you.")
-                        }
-                        .onFailure { err ->
-                            onShowMessage(err.message ?: "Could not save phone number.")
-                        }
-                    isSavingPhone = false
-                }
-            },
-            onSkip = { showPhoneSetupDialog = false }
-        )
-    }
-
     if (showInviteDialog && e2eeEngine != null) {
-        InviteLinkDialog(
+        InviteFriendsBottomSheet(
+            userName = currentUserName,
+            userEmail = currentUserEmail,
+            userPhotoUrl = currentUserPhotoUrl,
             inviteLink = personalInviteLink,
-            isCreatingLink = false,
-            isJoining = isJoiningByLink,
-            onRetryCreate = {
-                scope.launch {
-                    chatRepository.ensurePersonalInviteLink(currentUserName, currentUserPhotoUrl)
-                }
-            },
+            quickSharePeople = quickSharePeople,
+            isJoiningByLink = isJoiningByLink,
             onCopyLink = { link ->
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Invite Link", link))
                 onShowMessage("Copied | Your invite link is copied.")
             },
-            onShareLink = { link ->
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, ChatRepository.buildInviteShareText(link))
-                }
-                context.startActivity(Intent.createChooser(share, "Share invite link"))
+            onQuickSharePerson = { person ->
+                showInviteDialog = false
+                startChatWithUser(person)
+            },
+            onSearchFriends = {
+                showInviteDialog = false
+                showInviteContactsSearch = true
             },
             onJoinByLink = joinByInviteLink,
             onDismiss = { showInviteDialog = false }
         )
+    }
+
+    if (showInviteContactsSearch && e2eeEngine != null) {
+        InviteContactsSearchSheet(
+            directoryUsers = suggestedPeople,
+            onSelectPerson = { user ->
+                showInviteContactsSearch = false
+                startChatWithUser(user)
+            },
+            onInviteContact = { contact ->
+                val text = "Hey ${contact.displayName}! ${ChatRepository.buildInviteShareText(personalInviteLink)}"
+                openWhatsAppInvite(
+                    context = context,
+                    rawPhone = contact.phoneNumber,
+                    message = text,
+                    fallbackTitle = "Invite ${contact.displayName}"
+                )
+            },
+            onLoadContactMatches = { hashes ->
+                e2eeEngine.findContactsOnApp(hashes).getOrDefault(emptyList())
+            },
+            onDismiss = { showInviteContactsSearch = false }
+        )
+    }
+}
+
+/**
+ * Crisp diagonal pencil inside an open rounded square matching Pinterest's compose button.
+ */
+@Composable
+private fun ComposePencilIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.semantics { contentDescription = "New message" }) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = w * 0.085f
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        // Open rounded square (top-right corner open for the pencil)
+        val boxPath = Path().apply {
+            moveTo(w * 0.56f, h * 0.16f)
+            lineTo(w * 0.24f, h * 0.16f)
+            quadraticTo(w * 0.12f, h * 0.16f, w * 0.12f, h * 0.28f)
+            lineTo(w * 0.12f, h * 0.76f)
+            quadraticTo(w * 0.12f, h * 0.88f, w * 0.24f, h * 0.88f)
+            lineTo(w * 0.72f, h * 0.88f)
+            quadraticTo(w * 0.84f, h * 0.88f, w * 0.84f, h * 0.76f)
+            lineTo(w * 0.84f, h * 0.44f)
+        }
+        drawPath(boxPath, color = tint, style = stroke)
+
+        // Diagonal pencil cleanly angled from center into top-right
+        val pencilBody = Path().apply {
+            moveTo(w * 0.41f, h * 0.59f)
+            lineTo(w * 0.44f, h * 0.46f)
+            lineTo(w * 0.78f, h * 0.12f)
+            quadraticTo(w * 0.84f, h * 0.06f, w * 0.90f, h * 0.12f)
+            quadraticTo(w * 0.96f, h * 0.18f, w * 0.90f, h * 0.24f)
+            lineTo(w * 0.54f, h * 0.56f)
+            close()
+        }
+        drawPath(pencilBody, color = tint, style = stroke)
     }
 }
 
@@ -869,4 +914,109 @@ private fun formatCompactAge(epochMs: Long): String {
         days < 7L -> "${days}d"
         else -> "${days / 7L}w"
     }
+}
+
+private fun openWhatsAppInvite(
+    context: Context,
+    rawPhone: String,
+    message: String,
+    fallbackTitle: String
+) {
+    val waDigits = normalizePhoneForWhatsApp(context, rawPhone)
+    val encodedText = Uri.encode(message)
+    val waPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
+
+    if (waDigits.isNotEmpty()) {
+        val waUri = Uri.parse("https://api.whatsapp.com/send?phone=$waDigits&text=$encodedText")
+        for (pkg in waPackages) {
+            val intent = Intent(Intent.ACTION_VIEW, waUri).apply {
+                setPackage(pkg)
+            }
+            try {
+                context.startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Try next WhatsApp variant
+            }
+        }
+    }
+
+    // Fallback: open WhatsApp share picker with pre-filled text
+    for (pkg in waPackages) {
+        val shareWa = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+            setPackage(pkg)
+        }
+        try {
+            context.startActivity(shareWa)
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Try next option
+        }
+    }
+
+    // Fallback: SMS pre-filled to that contact's number
+    if (waDigits.isNotEmpty()) {
+        val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$waDigits")).apply {
+            putExtra("sms_body", message)
+        }
+        try {
+            context.startActivity(smsIntent)
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Fall through to system share sheet
+        }
+    }
+
+    val share = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, message)
+    }
+    context.startActivity(Intent.createChooser(share, fallbackTitle))
+}
+
+private fun normalizePhoneForWhatsApp(context: Context, rawPhone: String): String {
+    val cleaned = rawPhone.trim().filter { it.isDigit() || it == '+' }
+    if (cleaned.isEmpty()) return ""
+    if (cleaned.startsWith("+")) {
+        return cleaned.drop(1).filter { it.isDigit() }
+    }
+    var digits = cleaned.filter { it.isDigit() }
+    if (digits.startsWith("00") && digits.length > 4) {
+        digits = digits.drop(2)
+        return digits
+    }
+    // Strip single leading trunk zero for local 11-digit numbers (e.g., 09876543210)
+    if (digits.startsWith("0") && digits.length == 11) {
+        digits = digits.drop(1)
+    }
+    if (digits.length == 10) {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        val country = (tm?.networkCountryIso?.takeIf(String::isNotBlank)
+            ?: tm?.simCountryIso?.takeIf(String::isNotBlank)
+            ?: Locale.getDefault().country)
+            .uppercase(Locale.US)
+        val prefix = when (country) {
+            "IN" -> "91"
+            "US", "CA" -> "1"
+            "GB" -> "44"
+            "AU" -> "61"
+            "PK" -> "92"
+            "BD" -> "880"
+            "NP" -> "977"
+            "LK" -> "94"
+            "AE" -> "971"
+            "SG" -> "65"
+            "MY" -> "60"
+            "ID" -> "62"
+            "PH" -> "63"
+            "DE" -> "49"
+            "FR" -> "33"
+            "BR" -> "55"
+            else -> ""
+        }
+        if (prefix.isNotEmpty()) return "$prefix$digits"
+    }
+    return digits
 }

@@ -106,6 +106,7 @@ class MainActivity : FragmentActivity() {
                 }
                 scheme == "ticketmemories" && uri.host.equals("chat", ignoreCase = true) -> {
                     val rawInviteCode = uri.pathSegments.firstOrNull()?.trim()
+                        ?: uri.getQueryParameter("code")?.trim()
                     if (!rawInviteCode.isNullOrBlank()) {
                         pendingChatInviteCode.value = rawInviteCode
                         intent.data = null

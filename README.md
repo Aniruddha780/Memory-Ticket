@@ -17,7 +17,6 @@
 - [Overview](#overview)
 - [Download Latest APK](#download-latest-apk)
 - [Key Features](#key-features)
-- [All 15 Ticket Templates](#all-15-ticket-templates)
 - [Voice Memories](#voice-memories)
 - [Photo Booth Multi-Shot Experience](#photo-booth-multi-shot-experience)
 - [End-to-End Encrypted Chat (Signal Protocol)](#end-to-end-encrypted-chat-signal-protocol)
@@ -67,7 +66,7 @@ Every change pushed to this repository automatically builds a fresh installable 
 - **Full Typography & Styling Controls**: font style selector, text alignment, paper color themes, monochrome film filter, decorative Code 39 barcode toggle, and optional decorative QR stamp toggle.
 - **Empty Personal Message by Default** across all templates so you only add a note when you want one.
 - **Smart Save Changes**: saved tickets display **Save Changes** in the editor and notify you cleanly if no edits were made.
-- **Unique Serial Codes**: every ticket gets a unique 6-digit serial encoded into its barcode, with one-tap regeneration.
+- **Unique Serial Codes**: every ticket gets a permanently assigned unique 12-character ID encoded into its barcode and QR code (read-only in the editor; cannot be regenerated or refreshed).
 
 ### Explore, Memories & Navigation
 - **Smooth Liquid Glass Bottom Navigation Bar** with Home, Explore, centered Create (`+`), Memories, and Profile.
@@ -89,28 +88,6 @@ Every change pushed to this repository automatically builds a fresh installable 
 - **Google Account Avatar**: displays your real Google profile picture right in your Profile header.
 - **Cloud Preference Sync**: syncs display name and preferences to Cloud Firestore under authenticated per-user access rules.
 - **Data Control**: edit your display name, inspect saved ticket counts, delete individual memories, clear all local memories, or sign out cleanly.
-
----
-
-## All 15 Ticket Templates
-
-| # | Template Name | Serial Prefix | Photos Supported | Notes |
-|---:|---|:---:|:---:|---|
-| 1 | **Cinema Ticket** | `CIN` | 1 | Classic theater stub with perforated edge |
-| 2 | **Travel Ticket** | `TRV` | 1 | Boarding-style keepsake with left-aligned details |
-| 3 | **Friendship Ticket** | `FRD` | 1 | Warm memory stub for everyday adventures together |
-| 4 | **Love Memory Ticket** | `LUV` | 1 | Romantic keepsake layout |
-| 5 | **Concert Ticket** | `GIG` | 1 | Live show stub with venue and time |
-| 6 | **Photo Booth Strip** | `PTH` | **4** | Multi-photo strip with multi-select & sequential camera capture |
-| 7 | **Birthday Ticket** | `BDY` | 1 | Celebration stub with date & personal note |
-| 8 | **Adventure Ticket** | `ADV` | 1 | Outdoor & road trip style keepsake |
-| 9 | **Couple Memory Ticket** | `CPL` | 1 | Shared milestone layout |
-| 10 | **Festival Ticket** | `FST` | 1 | Vibrant wristband/pass inspired design |
-| 11 | **First Meeting Ticket** | `FST` | 1 | Special origin-story keepsake |
-| 12 | **Polaroid Ticket** | `PLR` | 1 | Instant film frame with wide bottom chin |
-| 13 | **Retro Train Ticket** | `RLY` | 1 | Vintage railway stub with left-aligned details |
-| 14 | **Everyday Moments** | `DAY` | 1 | Clean minimal stub for daily memories |
-| 15 | **Custom Blank Ticket** | `MEM` | 1 | Flexible all-purpose keepsake template |
 
 ---
 
@@ -410,18 +387,33 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Removed the signed-out redirect block so tapping **Profile** always opens immediately (showing Guest Mode with a **Sign in with Google** card when signed out, or your full profile when signed in).
 - **New Message Compose Sheet & Contact Suggestions**
   - Added a **pencil-on-a-line** compose button in the top right of **Messages** that opens a unified **New Message** sheet to **search users**, **start a 1:1 message**, **copy/send your invitation link** (or paste a friend's link/code), and **find friends from phone contacts** (via on-demand `READ_CONTACTS`).
-- **Privacy-Safe Contact Discovery (Post-Login)**
-  - Added a one-time post-login prompt after Google Sign-In to optionally add your phone number (since Google Sign-In ID tokens don't share phone numbers) and grant contacts permission.
-  - Phone numbers and contact numbers are matched locally to highlight **On Ticket Memories** friends first with a direct **Add / Message** action, plus **Invite** for contacts not yet on the app.
+- **Privacy-Safe Contact Invites**
+  - Removed the manual phone-number setup prompt and **"Add your phone number so friends can find you"** button.
+  - Kept on-demand **`READ_CONTACTS`** support inside **New message** so you can easily **Invite contacts** with your personal link.
 - **Pinterest-Style Inbox & New Message Redesign**
-  - Redesigned **Inbox** with a centered header, top-right pencil compose icon (**no 3-dots menu**), **Activity** friend suggestions, **Messages** with an always-ready **Invite your friends** row, and recent **Updates**.
+  - Redesigned **Inbox** with a centered normal-weight sans-serif title, a crisp custom pencil-in-square compose icon (**no 3-dots menu**), **Activity** friend suggestions, **Messages** with an always-ready **Invite your friends** row, and recent **Updates**.
   - Redesigned **New message** with a Back / centered title / **Next** header, rounded **Search for people** bar, and minimal `@handle` **Add** rows.
   - Simplified **Chat** by removing the 3-dots menu and internal technical banners/labels (tapping the person's name/avatar opens Disappearing messages, Block, and Report options).
+- **Pinterest-Style Invite Your Friends Sheet**
+  - Upgraded **Invite your friends** to a rounded bottom sheet featuring a **full-width brown dotted arched profile card** (zero side margins, no ticket notches or link text on the card) with your circular profile picture on the left and your name and email on the right.
+  - Added a quick **Share invite link** row of friends plus a **Search** button that opens a dedicated minimal popup containing only the **Search contacts** bar and your contacts list (direct **WhatsApp** invites and **Chat** for matched friends).
+  - Added a scrollable bottom row of direct-share app buttons (**Copy link**, **Telegram**, **WhatsApp**, **Messages**, **Messenger**, **Instagram**, **Gmail**, **Facebook**, and **More (`...`)** opening Android's full share sheet), with graceful fallback if an app isn't installed.
 - **Instant Unique Per-User Invite Links**
   - Each user now gets a **permanent, globally unique personal invite link** computed instantaneously from their account UID (zero waiting or re-generating every time), registered once in Firestore automatically.
 - **Faster & More Reliable Messaging**
   - Switched chat Firestore timestamps to `FieldValue.serverTimestamp()` (fixing silent `PERMISSION_DENIED` errors on devices with skewed clocks) and removed N+1 directory lookup reads so people load much faster.
   - Started real-time chat listeners immediately on sign-in so messages and conversations appear right away.
+- **Locked Ticket Unique ID**
+  - Removed the refresh/regenerate button next to the ticket's unique 12-character ID in the editor and made the field strictly read-only so each ticket's code stays permanently assigned (device-security lock/unlock to view it remains available).
+- **Home Header & Modern Back Icon Polish**
+  - Moved the **Home** hero headline (*"Little Moments, Forever Memories."*), subtitle, and notification bell higher together into a single balanced top header.
+  - Replaced standard back arrows across the app with a sleek, modern slightly wider **`<`** chevron icon (with RTL mirroring and accessibility labels).
+- **Direct WhatsApp Contact Invites & Paste-Link Chat**
+  - Tapping **Invite** on any phone contact inside **New message** now opens their **WhatsApp** chat directly with your pre-filled invite message (with WhatsApp Business, SMS, and share-sheet fallbacks).
+  - Switched personal invite links to direct **`ticketmemories://chat/{code}`** app links (plus a standalone code in the message) so tapping the link opens Ticket Memories directly instead of opening Chrome, while remaining backwards compatible with pasted `https://.../chat/{code}` links.
+  - Added `singleTop` launch mode so opening an invite link while the app is already running jumps right to the chat invite prompt.
+  - Made the **Paste a friend's link to chat** box always visible in both **Invite your friends** and **New message** with a one-tap **Paste** clipboard button and a **Chat** button.
+  - Improved link parsing so pasted links work with or without `https://`, inside full shared messages, or as bare invite codes, and ensured each signed-in user's personal invite link is registered right on sign-in.
 
 
 ---

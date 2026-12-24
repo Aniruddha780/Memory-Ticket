@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.CardGiftcard
@@ -73,6 +72,7 @@ import com.example.ui.components.FlippableTicketStage
 import com.example.ui.components.GiftEnvelopeRevealDialog
 import com.example.ui.components.LocalRequestUnlockTicketCodes
 import com.example.ui.components.LocalTicketCodesUnlocked
+import com.example.ui.components.ModernBackIcon
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.ShareDestinationChoiceDialog
 import com.example.ui.components.TearableVoiceStub
@@ -184,8 +184,7 @@ fun TicketPreviewScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("preview_back_button")) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    ModernBackIcon(
                         contentDescription = "Back",
                         tint = MaterialTheme.colorScheme.onBackground
                     )

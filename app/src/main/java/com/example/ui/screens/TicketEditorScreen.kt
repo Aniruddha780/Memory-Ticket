@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Palette
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
@@ -91,6 +89,7 @@ import com.example.ui.components.LiquidGlassBottomBar
 import com.example.ui.components.LocalLockTicketCodes
 import com.example.ui.components.LocalRequestUnlockTicketCodes
 import com.example.ui.components.LocalTicketCodesUnlocked
+import com.example.ui.components.ModernBackIcon
 import com.example.ui.components.StudioSectionGroup
 import com.example.ui.components.TearableVoiceStub
 import com.example.ui.components.TicketArtwork
@@ -204,8 +203,7 @@ fun TicketEditorScreen(
                     },
                     modifier = Modifier.testTag("editor_back_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    ModernBackIcon(
                         contentDescription = "Back",
                         tint = MaterialTheme.colorScheme.onBackground
                     )
@@ -548,64 +546,42 @@ fun TicketEditorScreen(
                             val codesUnlocked = LocalTicketCodesUnlocked.current
                             val onUnlockCodes = LocalRequestUnlockTicketCodes.current
                             val onLockCodes = LocalLockTicketCodes.current
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = if (codesUnlocked) draft.serialNumber else "••••••••••••",
-                                    onValueChange = { v ->
-                                        if (codesUnlocked) {
-                                            val cleaned = TicketDraft.normalizeCodeInput(v)
-                                            onUpdateDraft { it.copy(serialNumber = cleaned) }
-                                        }
-                                    },
-                                    readOnly = !codesUnlocked,
-                                    label = { Text("Unique ID (12-char Code 128 & QR)") },
-                                    supportingText = {
-                                        Text(
-                                            text = if (codesUnlocked) {
-                                                "Shared by both barcode and QR code. Duplicates are auto-replaced."
-                                            } else {
-                                                "Tap lock icon to unlock with device security. Duplicates are auto-replaced."
-                                            },
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = {
-                                                if (codesUnlocked) onLockCodes?.invoke() else onUnlockCodes?.invoke()
-                                            },
-                                            modifier = Modifier.testTag("editor_toggle_code_lock_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = if (codesUnlocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                                                contentDescription = if (codesUnlocked) "Hide unique ID" else "Unlock unique ID with device security",
-                                                tint = if (codesUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("editor_unique_code_input")
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                IconButton(
-                                    onClick = {
-                                        onUpdateDraft {
-                                            it.copy(serialNumber = TicketDraft.generateUniqueCode())
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("editor_regenerate_code_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = "Generate new unique 12-character code",
-                                        tint = MaterialTheme.colorScheme.primary
+                            OutlinedTextField(
+                                value = if (codesUnlocked) draft.serialNumber else "••••••••••••",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Unique ID (12-char Code 128 & QR)") },
+                                supportingText = {
+                                    Text(
+                                        text = if (codesUnlocked) {
+                                            "Shared by both barcode and QR code. Permanently assigned."
+                                        } else {
+                                            "Tap lock icon to view with device security. Permanently assigned."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall
                                     )
-                                }
-                            }
+                                },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            if (codesUnlocked) onLockCodes?.invoke() else onUnlockCodes?.invoke()
+                                        },
+                                        modifier = Modifier.testTag("editor_toggle_code_lock_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (codesUnlocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                            contentDescription = if (codesUnlocked) "Hide unique ID" else "Unlock unique ID with device security",
+                                            tint = if (codesUnlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = fieldColors,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("editor_unique_code_input")
+                            )
                         }
                     }
 

@@ -41,7 +41,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Block
@@ -112,6 +111,7 @@ import com.example.model.TicketDraft
 import com.example.ui.components.ChatAvatar
 import com.example.ui.components.ChatPalette
 import com.example.ui.components.DisappearingTimerDialog
+import com.example.ui.components.ModernBackIcon
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.ReportUserDialog
 import com.example.ui.components.SafetyNumberDialog
@@ -280,8 +280,7 @@ fun ChatThreadScreen(
                             onClick = onBack,
                             modifier = Modifier.testTag("chat_back_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            ModernBackIcon(
                                 contentDescription = "Back to inbox",
                                 tint = ChatPalette.PrimaryBrown
                             )

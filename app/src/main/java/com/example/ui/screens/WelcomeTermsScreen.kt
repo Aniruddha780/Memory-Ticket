@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +59,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.DashedLineHorizontal
+import com.example.ui.components.ModernBackIcon
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.VintagePrimaryButton
 import kotlinx.coroutines.delay
@@ -334,8 +334,7 @@ private fun LegalDocumentPage(
                     onClick = onBack,
                     modifier = Modifier.testTag("legal_document_back_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    ModernBackIcon(
                         contentDescription = "Back",
                         tint = MaterialTheme.colorScheme.onBackground
                     )

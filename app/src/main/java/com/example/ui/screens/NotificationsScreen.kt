@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DoneAll
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.remote.AppNotification
+import com.example.ui.components.ModernBackIcon
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.theme.CourierPrimeFamily
 import java.text.SimpleDateFormat
@@ -85,8 +85,7 @@ fun NotificationsScreen(
                     onClick = onBack,
                     modifier = Modifier.testTag("notifications_back_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    ModernBackIcon(
                         contentDescription = "Back",
                         tint = MaterialTheme.colorScheme.onBackground
                     )

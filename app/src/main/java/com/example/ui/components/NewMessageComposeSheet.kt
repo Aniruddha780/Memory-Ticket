@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -22,9 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
@@ -83,16 +85,13 @@ fun NewMessageComposeSheet(
     onInviteContact: (DeviceContactSuggestion) -> Unit,
     onJoinByLink: (String) -> Unit,
     onDismiss: () -> Unit,
-    onLoadContactMatches: suspend (Set<String>) -> List<DirectoryUser> = { emptyList() },
-    hasOwnPhoneHash: Boolean = true,
-    onOpenPhoneSetup: () -> Unit = {}
+    onLoadContactMatches: suspend (Set<String>) -> List<DirectoryUser> = { emptyList() }
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var searchText by remember { mutableStateOf("") }
     var selectedUser by remember { mutableStateOf<DirectoryUser?>(null) }
-    var showPasteLinkRow by remember { mutableStateOf(false) }
     var pasteInput by remember { mutableStateOf("") }
 
     var hasContactsPermission by remember {
@@ -183,8 +182,7 @@ fun NewMessageComposeSheet(
                         .align(Alignment.CenterStart)
                         .testTag("compose_close_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    ModernBackIcon(
                         contentDescription = "Back",
                         tint = ChatPalette.PrimaryBrown
                     )
@@ -409,55 +407,74 @@ fun NewMessageComposeSheet(
                             }
                         }
 
-                        TextButton(
-                            onClick = { showPasteLinkRow = !showPasteLinkRow },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = if (showPasteLinkRow) "Hide link input" else "Have a friend's link?",
-                                color = ChatPalette.SecondaryBrown,
-                                fontSize = 13.sp
-                            )
-                        }
+                        Spacer(Modifier.height(10.dp))
 
-                        AnimatedVisibility(visible = showPasteLinkRow) {
-                            Row(
+                        Text(
+                            text = "Paste a friend's link to chat",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = ChatPalette.PrimaryBrown,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = pasteInput,
+                                onValueChange = { pasteInput = it },
+                                placeholder = {
+                                    Text("Paste invite link", color = ChatPalette.MutedBrown, fontSize = 14.sp)
+                                },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+                                            if (clip.isNotEmpty()) {
+                                                pasteInput = clip
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("compose_clipboard_paste_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentPaste,
+                                            contentDescription = "Paste from clipboard",
+                                            tint = ChatPalette.SecondaryBrown,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(50),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = ChatPalette.PrimaryBrown,
+                                    unfocusedBorderColor = ChatPalette.SubtleBorder,
+                                    focusedContainerColor = ChatPalette.CardCream,
+                                    unfocusedContainerColor = ChatPalette.CardCream,
+                                    focusedTextColor = ChatPalette.PrimaryBrown,
+                                    unfocusedTextColor = ChatPalette.PrimaryBrown
+                                ),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .weight(1f)
+                                    .testTag("compose_paste_invite_input")
+                            )
+                            Button(
+                                enabled = !isJoiningByLink && pasteInput.isNotBlank(),
+                                onClick = { onJoinByLink(pasteInput.trim()) },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ChatPalette.PrimaryBrown,
+                                    contentColor = ChatPalette.Background
+                                ),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("compose_join_invite_button")
                             ) {
-                                OutlinedTextField(
-                                    value = pasteInput,
-                                    onValueChange = { pasteInput = it },
-                                    placeholder = { Text("Paste link", color = ChatPalette.MutedBrown, fontSize = 14.sp) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(50),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = ChatPalette.PrimaryBrown,
-                                        unfocusedBorderColor = ChatPalette.SubtleBorder,
-                                        focusedTextColor = ChatPalette.PrimaryBrown,
-                                        unfocusedTextColor = ChatPalette.PrimaryBrown
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("compose_paste_invite_input")
-                                )
-                                Button(
-                                    enabled = !isJoiningByLink && pasteInput.isNotBlank(),
-                                    onClick = { onJoinByLink(pasteInput.trim()) },
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = ChatPalette.PrimaryBrown,
-                                        contentColor = ChatPalette.Background
-                                    ),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("compose_join_invite_button")
-                                ) {
-                                    Text(if (isJoiningByLink) "…" else "Join")
-                                }
+                                Text(if (isJoiningByLink) "…" else "Chat")
                             }
                         }
                     }
@@ -508,19 +525,6 @@ fun NewMessageComposeSheet(
                             }
                         }
                     }
-                } else if (!hasOwnPhoneHash) {
-                    item(key = "add_phone_row") {
-                        TextButton(
-                            onClick = onOpenPhoneSetup,
-                            modifier = Modifier.testTag("compose_add_phone_button")
-                        ) {
-                            Text(
-                                text = "Add your phone number so friends can find you",
-                                color = ChatPalette.SecondaryBrown,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
                 }
 
                 if (hasContactsPermission && isLoadingContacts) {
@@ -550,7 +554,7 @@ fun NewMessageComposeSheet(
                     items(unmatchedContacts, key = { "contact_${it.id}" }) { contact ->
                         PersonRow(
                             name = contact.displayName,
-                            subtitle = contact.phoneNumber,
+                            subtitle = "WhatsApp · ${contact.phoneNumber}",
                             photoUrl = contact.photoUri,
                             actionLabel = "Invite",
                             isSelected = false,

@@ -185,7 +185,7 @@ class ChatRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUid()
             val code = buildPersonalInviteCode(uid)
-            val link = buildInviteDeepLink(code)
+            val link = buildAppSchemeInviteLink(code)
             val ref = db.collection("chatInvites").document(code)
             val existing = ref.get().await()
             if (existing.exists()) {
@@ -662,7 +662,7 @@ class ChatRepository(private val db: FirebaseFirestore) {
         const val INVITE_BASE_URL = "https://$INVITE_HOST/chat/"
 
         private val INVITE_URL_REGEX = Regex(
-            """(?:ticketmemories://chat/|https?://[^/\s]+/chat/|[?&](?:invite|code)=)([A-Za-z0-9_\-]{6,24})""",
+            """(?:ticketmemories://chat/|https?://[^/\s]+/chat/|[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/chat/|/chat/|[?&](?:invite|code)=)([A-Za-z0-9_\-]{6,24})""",
             RegexOption.IGNORE_CASE
         )
 
@@ -699,15 +699,22 @@ class ChatRepository(private val db: FirebaseFirestore) {
 
         fun buildPersonalInviteLink(uid: String): String {
             val code = buildPersonalInviteCode(uid)
-            return if (code.isEmpty()) "" else buildInviteDeepLink(code)
+            return if (code.isEmpty()) "" else buildAppSchemeInviteLink(code)
         }
 
         fun buildInviteDeepLink(inviteCode: String): String = "$INVITE_BASE_URL$inviteCode"
 
         fun buildAppSchemeInviteLink(inviteCode: String): String = "ticketmemories://chat/$inviteCode"
 
-        fun buildInviteShareText(inviteLink: String): String =
-            "Add me on Ticket Memories to chat:\n$inviteLink"
+        fun buildInviteShareText(inviteLink: String): String {
+            val code = extractInviteCode(inviteLink)
+            val directLink = if (!code.isNullOrBlank()) buildAppSchemeInviteLink(code) else inviteLink
+            return if (!code.isNullOrBlank()) {
+                "Add me on Ticket Memories to chat:\n$directLink\n\nCode (paste in Inbox → Invite):\n$code"
+            } else {
+                "Add me on Ticket Memories to chat:\n$directLink"
+            }
+        }
 
         fun extractInviteCodeFromText(raw: String): String? {
             if (raw.isBlank()) return null
@@ -718,7 +725,7 @@ class ChatRepository(private val db: FirebaseFirestore) {
         }
 
         fun extractInviteCode(raw: String): String? {
-            val trimmed = raw.trim()
+            val trimmed = raw.trim().trimEnd('.', ',', '!', '?', ')', ']', '"', '\'')
             if (trimmed.isEmpty()) return null
             extractInviteCodeFromText(trimmed)?.let { return it }
             val cleaned = trimmed.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
