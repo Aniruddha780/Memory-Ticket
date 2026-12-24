@@ -412,8 +412,16 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Added a **pencil-on-a-line** compose button in the top right of **Messages** that opens a unified **New Message** sheet to **search users**, **start a 1:1 message**, **copy/send your invitation link** (or paste a friend's link/code), and **find friends from phone contacts** (via on-demand `READ_CONTACTS`).
 - **Privacy-Safe Contact Discovery (Post-Login)**
   - Added a one-time post-login prompt after Google Sign-In to optionally add your phone number (since Google Sign-In ID tokens don't share phone numbers) and grant contacts permission.
-  - Phone numbers and contact numbers are matched using local **SHA-256 hashes** (`phoneHash` on `chatProfiles`) — raw phone numbers are never stored in Firestore.
-  - **New Message** highlights **On Ticket Memories** matches from your contacts first with a direct **Message** button, and lists remaining contacts underneath with an **Invite** button.
+  - Phone numbers and contact numbers are matched locally to highlight **On Ticket Memories** friends first with a direct **Add / Message** action, plus **Invite** for contacts not yet on the app.
+- **Pinterest-Style Inbox & New Message Redesign**
+  - Redesigned **Inbox** with a centered header, top-right pencil compose icon (**no 3-dots menu**), **Activity** friend suggestions, **Messages** with an always-ready **Invite your friends** row, and recent **Updates**.
+  - Redesigned **New message** with a Back / centered title / **Next** header, rounded **Search for people** bar, and minimal `@handle` **Add** rows.
+  - Simplified **Chat** by removing the 3-dots menu and internal technical banners/labels (tapping the person's name/avatar opens Disappearing messages, Block, and Report options).
+- **Instant Unique Per-User Invite Links**
+  - Each user now gets a **permanent, globally unique personal invite link** computed instantaneously from their account UID (zero waiting or re-generating every time), registered once in Firestore automatically.
+- **Faster & More Reliable Messaging**
+  - Switched chat Firestore timestamps to `FieldValue.serverTimestamp()` (fixing silent `PERMISSION_DENIED` errors on devices with skewed clocks) and removed N+1 directory lookup reads so people load much faster.
+  - Started real-time chat listeners immediately on sign-in so messages and conversations appear right away.
 
 
 ---

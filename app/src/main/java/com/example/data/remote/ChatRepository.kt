@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.math.BigInteger
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.random.Random
 
@@ -172,13 +174,23 @@ class ChatRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun createInviteLink(
+    /**
+     * Ensures the user's permanent, unique personal invite link document exists in Firestore.
+     * The link itself is computed locally via [buildPersonalInviteLink] in 0ms with zero waiting.
+     */
+    suspend fun ensurePersonalInviteLink(
         creatorName: String,
         creatorPhotoUrl: String?
     ): Result<String> {
         return try {
             val uid = requireUid()
-            val code = generateInviteCode()
+            val code = buildPersonalInviteCode(uid)
+            val link = buildInviteDeepLink(code)
+            val ref = db.collection("chatInvites").document(code)
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                return Result.success(link)
+            }
             val payload = mutableMapOf<String, Any>(
                 "inviteCode" to code,
                 "creatorUid" to uid,
@@ -189,8 +201,8 @@ class ChatRepository(private val db: FirebaseFirestore) {
             if (cleanPhoto.isNotEmpty()) {
                 payload["creatorPhotoUrl"] = cleanPhoto
             }
-            db.collection("chatInvites").document(code).set(payload).await()
-            Result.success(buildInviteDeepLink(code))
+            ref.set(payload).await()
+            Result.success(link)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -198,6 +210,11 @@ class ChatRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    suspend fun createInviteLink(
+        creatorName: String,
+        creatorPhotoUrl: String?
+    ): Result<String> = ensurePersonalInviteLink(creatorName, creatorPhotoUrl)
 
     suspend fun previewInvite(rawLinkOrCode: String): Result<ChatInvitePreview> {
         return try {
@@ -654,12 +671,43 @@ class ChatRepository(private val db: FirebaseFirestore) {
             return "${pair[0]}_${pair[1]}"
         }
 
+        private const val BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+        /**
+         * Derives a permanent, globally unique 14-char invite code for each Firebase UID
+         * (83+ bits of entropy from SHA-256) so every user gets their own instant personal link
+         * that never changes and never collides with any other user's link.
+         */
+        fun buildPersonalInviteCode(uid: String): String {
+            val clean = uid.trim()
+            if (clean.isEmpty()) return ""
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("tm_invite_v1:$clean".toByteArray(Charsets.UTF_8))
+            var value = BigInteger(1, digest.copyOfRange(0, 12))
+            val base = BigInteger.valueOf(62)
+            val chars = StringBuilder()
+            while (value > BigInteger.ZERO && chars.length < 14) {
+                val divRem = value.divideAndRemainder(base)
+                chars.append(BASE62[divRem[1].toInt()])
+                value = divRem[0]
+            }
+            while (chars.length < 14) {
+                chars.append('0')
+            }
+            return chars.reverse().toString()
+        }
+
+        fun buildPersonalInviteLink(uid: String): String {
+            val code = buildPersonalInviteCode(uid)
+            return if (code.isEmpty()) "" else buildInviteDeepLink(code)
+        }
+
         fun buildInviteDeepLink(inviteCode: String): String = "$INVITE_BASE_URL$inviteCode"
 
         fun buildAppSchemeInviteLink(inviteCode: String): String = "ticketmemories://chat/$inviteCode"
 
         fun buildInviteShareText(inviteLink: String): String =
-            "Join me on Ticket Memories to chat & share memories:\n$inviteLink"
+            "Add me on Ticket Memories to chat:\n$inviteLink"
 
         fun extractInviteCodeFromText(raw: String): String? {
             if (raw.isBlank()) return null

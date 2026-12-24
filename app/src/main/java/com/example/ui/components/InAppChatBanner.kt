@@ -116,25 +116,15 @@ fun InAppChatBannerOverlay(
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (current.isGroup && current.groupTitle.isNotBlank())
-                                    "${current.senderName} · ${current.groupTitle}"
-                                else current.senderName,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = ChatPalette.PrimaryBrown,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Outlined.Lock,
-                                contentDescription = "Encrypted",
-                                tint = ChatPalette.VerifiedSage,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
+                        Text(
+                            text = if (current.isGroup && current.groupTitle.isNotBlank())
+                                "${current.senderName} · ${current.groupTitle}"
+                            else current.senderName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ChatPalette.PrimaryBrown,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(Modifier.height(1.dp))
                         Text(
                             text = current.messageText,

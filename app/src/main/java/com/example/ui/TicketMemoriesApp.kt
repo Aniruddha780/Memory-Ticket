@@ -922,7 +922,8 @@ fun TicketMemoriesApp(
                             },
                             onShowMessage = viewModel::showToast,
                             onBack = { navController.popBackStack() },
-                            showBackButton = false
+                            showBackButton = false,
+                            notifications = notifications
                         )
                     }
 
@@ -1661,7 +1662,7 @@ fun TicketMemoriesApp(
                                                 peerPhotoUrl = invite.creatorPhotoUrl
                                             )
                                         } else {
-                                            Result.failure(IllegalStateException("Sign in to join encrypted chat."))
+                                            Result.failure(IllegalStateException("Sign in to join chat."))
                                         }
                                         isJoiningInviteDialog = false
                                         pendingChatInviteDialog = null

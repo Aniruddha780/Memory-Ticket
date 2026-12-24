@@ -138,7 +138,7 @@ fun FindFriendsSetupDialog(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Your phone number & contacts are matched using private SHA-256 hashes. Raw numbers are never saved on our servers.",
+                            text = "Your number stays private and is only used to help friends in your contacts find you.",
                             fontSize = 11.sp,
                             lineHeight = 14.sp,
                             color = ChatPalette.SecondaryBrown

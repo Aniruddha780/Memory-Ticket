@@ -81,7 +81,7 @@ fun ShareToChatDialog(
     onSentToConversation: (LocalConversationEntity) -> Unit,
     onDismiss: () -> Unit,
     title: String = "Share",
-    subtitle: String = "Send encrypted to a friend first, or share to other apps.",
+    subtitle: String = "Send to a friend or share to other apps.",
     onShareToOtherApps: ((String) -> Unit)? = null,
     onShowToast: ((String) -> Unit)? = null
 ) {
@@ -136,22 +136,11 @@ fun ShareToChatDialog(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = ChatPalette.PrimaryBrown
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = "End-to-end encrypted",
-                        tint = ChatPalette.VerifiedSage,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ChatPalette.PrimaryBrown
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
@@ -310,7 +299,7 @@ fun ShareToChatDialog(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when {
-                                    isSending -> "Encrypting & sending…"
+                                    isSending -> "Sending…"
                                     selectedIds.size == 1 -> "Send"
                                     else -> "Send to ${selectedIds.size}"
                                 },
@@ -426,22 +415,11 @@ fun ShareDestinationChoiceDialog(
                 .padding(bottom = 28.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = ChatPalette.PrimaryBrown
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = "Encrypted",
-                        tint = ChatPalette.VerifiedSage,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ChatPalette.PrimaryBrown
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
@@ -576,7 +554,7 @@ fun ShareDestinationChoiceDialog(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when {
-                                    isSending -> "Encrypting & sending…"
+                                    isSending -> "Sending…"
                                     selectedIds.size == 1 -> "Send"
                                     else -> "Send to ${selectedIds.size}"
                                 },

@@ -158,14 +158,11 @@ fun ChatThreadScreen(
     var actionTarget by remember { mutableStateOf<LocalMessageEntity?>(null) }
     var fullscreenImagePath by remember { mutableStateOf<String?>(null) }
 
-    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showHeaderOptions by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<LocalMessageEntity>>(emptyList()) }
 
-    var showSafetyDialog by remember { mutableStateOf(false) }
-    var safetyInfo by remember { mutableStateOf<SafetyNumberInfo?>(null) }
-    var loadingSafety by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var showTicketPicker by remember { mutableStateOf(false) }
@@ -180,7 +177,7 @@ fun ChatThreadScreen(
             scope.launch {
                 e2eeEngine.sendImageMessage(activeConvo.id, uri, composerText, reply)
                     .onSuccess { composerText = "" }
-                    .onFailure { onShowMessage(it.message ?: "Could not send encrypted photo.") }
+                    .onFailure { onShowMessage(it.message ?: "Could not send photo.") }
             }
         }
     }
@@ -313,49 +310,31 @@ fun ChatThreadScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable {
-                                    if (!activeConvo.isGroup && activeConvo.peerUid.isNotBlank()) {
-                                        showSafetyDialog = true
-                                        loadingSafety = true
-                                        scope.launch {
-                                            safetyInfo = e2eeEngine.getSafetyNumber(activeConvo.peerUid, activeConvo.title)
-                                            loadingSafety = false
-                                        }
-                                    }
-                                }
+                                .clickable { showHeaderOptions = true }
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = activeConvo.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = ChatPalette.PrimaryBrown,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (activeConvo.isVerified) {
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(
-                                        Icons.Outlined.VerifiedUser,
-                                        contentDescription = "Verified contact",
-                                        tint = ChatPalette.VerifiedSage,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
                             Text(
-                                text = when {
-                                    isTyping -> "${activeConvo.typingUserName} is typing…"
-                                    activeConvo.isGroup -> "${activeConvo.memberUidsCsv.split(',').count { it.isNotBlank() }} members · Encrypted"
-                                    activeConvo.peerOnline -> "Online · Encrypted"
-                                    activeConvo.peerLastSeenMs > 0L -> "Last seen ${formatTimeShort(activeConvo.peerLastSeenMs)}"
-                                    else -> "End-to-end encrypted"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isTyping || activeConvo.peerOnline) ChatPalette.VerifiedSage else ChatPalette.SecondaryBrown,
+                                text = activeConvo.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = ChatPalette.PrimaryBrown,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val subtitle = when {
+                                isTyping -> "typing…"
+                                activeConvo.isGroup -> "${activeConvo.memberUidsCsv.split(',').count { it.isNotBlank() }} people"
+                                activeConvo.peerOnline -> "Online"
+                                activeConvo.peerLastSeenMs > 0L -> "Last seen ${formatTimeShort(activeConvo.peerLastSeenMs)}"
+                                else -> ""
+                            }
+                            if (subtitle.isNotEmpty()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isTyping || activeConvo.peerOnline) ChatPalette.VerifiedSage else ChatPalette.SecondaryBrown,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         IconButton(
@@ -364,75 +343,6 @@ fun ChatThreadScreen(
                         ) {
                             Icon(Icons.Outlined.Search, contentDescription = "Search messages", tint = ChatPalette.PrimaryBrown)
                         }
-
-                        Box {
-                            IconButton(
-                                onClick = { showOverflowMenu = true },
-                                modifier = Modifier.testTag("chat_menu_button")
-                            ) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = "Chat options", tint = ChatPalette.PrimaryBrown)
-                            }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
-                                containerColor = ChatPalette.Background
-                            ) {
-                                if (!activeConvo.isGroup && activeConvo.peerUid.isNotBlank()) {
-                                    DropdownMenuItem(
-                                        text = { Text("Verify safety number", color = ChatPalette.PrimaryBrown) },
-                                        leadingIcon = { Icon(Icons.Outlined.Shield, contentDescription = null, tint = ChatPalette.VerifiedSage) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            showSafetyDialog = true
-                                            loadingSafety = true
-                                            scope.launch {
-                                                safetyInfo = e2eeEngine.getSafetyNumber(activeConvo.peerUid, activeConvo.title)
-                                                loadingSafety = false
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("menu_verify_safety_number")
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = {
-                                        val label = if (activeConvo.disappearingSeconds > 0L)
-                                            "Disappearing: ${formatTimerLabel(activeConvo.disappearingSeconds)}"
-                                        else "Disappearing messages"
-                                        Text(label, color = ChatPalette.PrimaryBrown)
-                                    },
-                                    leadingIcon = { Icon(Icons.Outlined.Timer, contentDescription = null, tint = ChatPalette.PrimaryBrown) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        showTimerDialog = true
-                                    },
-                                    modifier = Modifier.testTag("menu_disappearing_timer")
-                                )
-                                if (!activeConvo.isGroup && activeConvo.peerUid.isNotBlank()) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (activeConvo.isBlocked) "Unblock user" else "Block user", color = ChatPalette.WarningTerracotta) },
-                                        leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null, tint = ChatPalette.WarningTerracotta) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            if (activeConvo.isBlocked) {
-                                                scope.launch { e2eeEngine.unblockPeer(activeConvo.peerUid) }
-                                            } else {
-                                                showBlockConfirm = true
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("menu_block_user")
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Report user", color = ChatPalette.WarningTerracotta) },
-                                        leadingIcon = { Icon(Icons.Outlined.Report, contentDescription = null, tint = ChatPalette.WarningTerracotta) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            showReportDialog = true
-                                        },
-                                        modifier = Modifier.testTag("menu_report_user")
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     // Search Bar
@@ -440,14 +350,14 @@ fun ChatThreadScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search decrypted local history…", color = ChatPalette.MutedBrown, fontSize = 13.sp) },
+                            placeholder = { Text("Search messages…", color = ChatPalette.MutedBrown, fontSize = 13.sp) },
                             trailingIcon = {
                                 IconButton(onClick = { showSearchBar = false; searchQuery = "" }) {
                                     Icon(Icons.Outlined.Close, contentDescription = "Close search", tint = ChatPalette.SecondaryBrown)
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(50),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = ChatPalette.PrimaryBrown,
                                 unfocusedBorderColor = ChatPalette.SubtleBorder,
@@ -464,36 +374,6 @@ fun ChatThreadScreen(
                     }
 
                     HorizontalDivider(color = ChatPalette.SoftDivider)
-                }
-            }
-
-            // Security Key Changed Warning Banner
-            if (activeConvo.identityChanged) {
-                Surface(
-                    color = ChatPalette.WarningBg,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            showSafetyDialog = true
-                            loadingSafety = true
-                            scope.launch {
-                                safetyInfo = e2eeEngine.getSafetyNumber(activeConvo.peerUid, activeConvo.title)
-                                loadingSafety = false
-                            }
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = ChatPalette.WarningTerracotta, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Security key changed for ${activeConvo.title}. Tap to verify safety number.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ChatPalette.WarningTerracotta
-                        )
-                    }
                 }
             }
 
@@ -523,29 +403,20 @@ fun ChatThreadScreen(
                     }
                 }
 
-                // Encryption notice pill
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = ChatPalette.CardCream,
-                            border = BorderStroke(1.dp, ChatPalette.SoftDivider)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                // Show a subtle timer badge only when disappearing messages is enabled
+                if (activeConvo.disappearingSeconds > 0L) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ChatPalette.CardCream,
+                                border = BorderStroke(1.dp, ChatPalette.SoftDivider)
                             ) {
-                                Icon(Icons.Outlined.Lock, contentDescription = null, tint = ChatPalette.VerifiedSage, modifier = Modifier.size(12.dp))
-                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = buildString {
-                                        append("Messages are Signal-encrypted end-to-end")
-                                        if (activeConvo.disappearingSeconds > 0L) {
-                                            append(" · Disappears in ${formatTimerLabel(activeConvo.disappearingSeconds)}")
-                                        }
-                                    },
+                                    text = "Messages disappear after ${formatTimerLabel(activeConvo.disappearingSeconds)}",
                                     fontSize = 11.sp,
-                                    color = ChatPalette.SecondaryBrown
+                                    color = ChatPalette.SecondaryBrown,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -650,7 +521,7 @@ fun ChatThreadScreen(
                                 },
                                 modifier = Modifier.testTag("chat_attach_photo_button")
                             ) {
-                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Attach encrypted photo", tint = ChatPalette.PrimaryBrown)
+                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Attach photo", tint = ChatPalette.PrimaryBrown)
                             }
                             IconButton(
                                 onClick = { showTicketPicker = true },
@@ -662,10 +533,10 @@ fun ChatThreadScreen(
                                 value = composerText,
                                 onValueChange = { composerText = it },
                                 placeholder = {
-                                    Text("Write an encrypted note…", color = ChatPalette.MutedBrown, fontSize = 14.sp)
+                                    Text("Message…", color = ChatPalette.MutedBrown, fontSize = 14.sp)
                                 },
                                 maxLines = 4,
-                                shape = RoundedCornerShape(22.dp),
+                                shape = RoundedCornerShape(50),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = ChatPalette.PrimaryBrown,
                                     unfocusedBorderColor = ChatPalette.SubtleBorder,
@@ -699,7 +570,7 @@ fun ChatThreadScreen(
                                                     .onFailure { onShowMessage(it.message ?: "Edit failed.") }
                                             } else {
                                                 e2eeEngine.sendTextMessage(activeConvo.id, txt, reply)
-                                                    .onFailure { onShowMessage(it.message ?: "Send queued or failed.") }
+                                                    .onFailure { onShowMessage(it.message ?: "Could not send message.") }
                                             }
                                         }
                                     }
@@ -708,7 +579,7 @@ fun ChatThreadScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (editingTarget != null) Icons.Outlined.Check else Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = "Send encrypted message",
+                                        contentDescription = "Send message",
                                         tint = ChatPalette.Background,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -801,7 +672,7 @@ fun ChatThreadScreen(
                 Box {
                     AsyncImage(
                         model = File(path),
-                        contentDescription = "Encrypted photo preview",
+                        contentDescription = "Photo preview",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -818,17 +689,45 @@ fun ChatThreadScreen(
         }
     }
 
-    if (showSafetyDialog) {
-        SafetyNumberDialog(
-            info = safetyInfo,
-            isLoading = loadingSafety,
-            onToggleVerified = { verified ->
-                scope.launch {
-                    e2eeEngine.markSafetyNumberVerified(activeConvo.id, activeConvo.peerUid, verified)
-                    safetyInfo = safetyInfo?.copy(isVerified = verified, identityChanged = false)
+    if (showHeaderOptions) {
+        AlertDialog(
+            onDismissRequest = { showHeaderOptions = false },
+            containerColor = ChatPalette.Background,
+            title = { Text(activeConvo.title, color = ChatPalette.PrimaryBrown) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val timerLabel = if (activeConvo.disappearingSeconds > 0L)
+                        "Disappearing: ${formatTimerLabel(activeConvo.disappearingSeconds)}"
+                    else "Disappearing messages"
+                    ActionMenuRow(Icons.Outlined.Timer, timerLabel) {
+                        showHeaderOptions = false
+                        showTimerDialog = true
+                    }
+                    if (!activeConvo.isGroup && activeConvo.peerUid.isNotBlank()) {
+                        ActionMenuRow(
+                            Icons.Outlined.Block,
+                            if (activeConvo.isBlocked) "Unblock" else "Block",
+                            ChatPalette.WarningTerracotta
+                        ) {
+                            showHeaderOptions = false
+                            if (activeConvo.isBlocked) {
+                                scope.launch { e2eeEngine.unblockPeer(activeConvo.peerUid) }
+                            } else {
+                                showBlockConfirm = true
+                            }
+                        }
+                        ActionMenuRow(Icons.Outlined.Report, "Report", ChatPalette.WarningTerracotta) {
+                            showHeaderOptions = false
+                            showReportDialog = true
+                        }
+                    }
                 }
             },
-            onDismiss = { showSafetyDialog = false }
+            confirmButton = {
+                TextButton(onClick = { showHeaderOptions = false }) {
+                    Text("Close", color = ChatPalette.SecondaryBrown)
+                }
+            }
         )
     }
 
@@ -865,7 +764,7 @@ fun ChatThreadScreen(
             title = { Text("Block ${activeConvo.title}?", color = ChatPalette.PrimaryBrown) },
             text = {
                 Text(
-                    "You will no longer receive encrypted messages from ${activeConvo.title}.",
+                    "You will no longer receive messages from ${activeConvo.title}.",
                     color = ChatPalette.SecondaryBrown
                 )
             },
@@ -993,7 +892,7 @@ private fun MessageBubble(
                     message.messageType == PayloadKinds.IMAGE && !message.localMediaPath.isNullOrBlank() -> {
                         AsyncImage(
                             model = File(message.localMediaPath),
-                            contentDescription = "Encrypted shared photo",
+                            contentDescription = "Shared photo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxWidth()

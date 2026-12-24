@@ -57,7 +57,7 @@ class E2eeFirestoreTransport(
         newOneTimePreKeys: List<PublicOneTimePreKey> = emptyList(),
         online: Boolean = true
     ): Result<Unit> = runFirestoreOp(OperationType.WRITE, "userKeyBundles/${bundle.userId}") {
-        val now = Timestamp.now()
+        val serverNow = FieldValue.serverTimestamp()
         val data = hashMapOf(
             "userId" to bundle.userId,
             "deviceId" to bundle.deviceId,
@@ -72,8 +72,8 @@ class E2eeFirestoreTransport(
             "displayName" to bundle.displayName.take(60).ifBlank { "Memory Keeper" },
             "photoUrl" to bundle.photoUrl.take(500),
             "online" to online,
-            "lastSeenAt" to now,
-            "updatedAt" to now
+            "lastSeenAt" to serverNow,
+            "updatedAt" to serverNow
         )
         keyBundlesCol(bundle.userId).document(bundle.deviceId.toString()).set(data).await()
 
@@ -87,7 +87,7 @@ class E2eeFirestoreTransport(
                         hashMapOf(
                             "preKeyId" to otpk.preKeyId,
                             "publicKeyBase64" to otpk.publicKeyBase64,
-                            "createdAt" to now
+                            "createdAt" to serverNow
                         )
                     )
                 }
@@ -98,9 +98,9 @@ class E2eeFirestoreTransport(
 
     suspend fun updatePresence(userId: String, deviceId: Int, online: Boolean): Result<Unit> =
         runFirestoreOp(OperationType.UPDATE, "userKeyBundles/$userId/devices/$deviceId") {
-            val now = Timestamp.now()
+            val serverNow = FieldValue.serverTimestamp()
             keyBundlesCol(userId).document(deviceId.toString())
-                .update(mapOf("online" to online, "lastSeenAt" to now, "updatedAt" to now))
+                .update(mapOf("online" to online, "lastSeenAt" to serverNow, "updatedAt" to serverNow))
                 .await()
         }
 
@@ -153,17 +153,14 @@ class E2eeFirestoreTransport(
                 val name = doc.getString("displayName") ?: "Memory Keeper"
                 val photo = doc.getString("photoUrl").orEmpty()
                 val phoneHash = doc.getString("phoneHash").orEmpty()
-                val bundle = runCatching {
-                    keyBundlesCol(uid).document("1").get().await()
-                }.getOrNull()
                 DirectoryUser(
                     userId = uid,
                     displayName = name,
                     photoUrl = photo,
                     phoneHash = phoneHash,
-                    online = bundle?.getBoolean("online") == true,
-                    lastSeenMs = bundle?.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L,
-                    hasKeyBundle = bundle?.exists() == true
+                    online = false,
+                    lastSeenMs = 0L,
+                    hasKeyBundle = true
                 )
             }
         }
@@ -191,17 +188,14 @@ class E2eeFirestoreTransport(
                 val name = doc.getString("displayName") ?: "Memory Keeper"
                 val photo = doc.getString("photoUrl").orEmpty()
                 val phoneHash = doc.getString("phoneHash").orEmpty()
-                val bundle = runCatching {
-                    keyBundlesCol(uid).document("1").get().await()
-                }.getOrNull()
                 matched[uid] = DirectoryUser(
                     userId = uid,
                     displayName = name,
                     photoUrl = photo,
                     phoneHash = phoneHash,
-                    online = bundle?.getBoolean("online") == true,
-                    lastSeenMs = bundle?.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L,
-                    hasKeyBundle = bundle?.exists() == true
+                    online = false,
+                    lastSeenMs = 0L,
+                    hasKeyBundle = true
                 )
             }
         }
@@ -217,7 +211,7 @@ class E2eeFirestoreTransport(
                     "displayName" to safeName,
                     "searchKey" to safeName.lowercase(),
                     "photoUrl" to photoUrl.take(500),
-                    "updatedAt" to Timestamp.now()
+                    "updatedAt" to FieldValue.serverTimestamp()
                 ),
                 SetOptions.merge()
             ).await()
@@ -237,7 +231,7 @@ class E2eeFirestoreTransport(
             "searchKey" to safeName.lowercase(),
             "photoUrl" to photoUrl.take(500),
             "phoneHash" to cleanHash,
-            "updatedAt" to Timestamp.now()
+            "updatedAt" to FieldValue.serverTimestamp()
         )
         chatProfilesCol().document(uid).set(payload, SetOptions.merge()).await()
     }
@@ -257,7 +251,8 @@ class E2eeFirestoreTransport(
         if (snap.exists()) {
             return@runFirestoreOp snap.toConversationDoc()
         }
-        val now = Timestamp.now()
+        val nowMs = System.currentTimeMillis()
+        val serverNow = FieldValue.serverTimestamp()
         val memberNames = mapOf(
             myUid to myName.take(60).ifBlank { "Memory Keeper" },
             peerUid to peerName.take(60).ifBlank { "Friend" }
@@ -273,10 +268,10 @@ class E2eeFirestoreTransport(
             "disappearingSeconds" to 0L,
             "typingUid" to "",
             "typingName" to "",
-            "typingAt" to now,
-            "lastActivityAt" to now,
+            "typingAt" to serverNow,
+            "lastActivityAt" to serverNow,
             "createdBy" to myUid,
-            "createdAt" to now
+            "createdAt" to serverNow
         )
         ref.set(doc).await()
         E2eeConversationDoc(
@@ -288,9 +283,9 @@ class E2eeFirestoreTransport(
             memberNames = memberNames,
             distributionId = "",
             disappearingSeconds = 0L,
-            lastActivityMs = now.toDate().time,
+            lastActivityMs = nowMs,
             createdBy = myUid,
-            createdAtMs = now.toDate().time
+            createdAtMs = nowMs
         )
     }
 
@@ -302,7 +297,8 @@ class E2eeFirestoreTransport(
     ): Result<E2eeConversationDoc> = runFirestoreOp(OperationType.CREATE, "e2eeConversations") {
         val convId = "grp_${UUID.randomUUID().toString().replace("-", "").take(18)}"
         val distId = UUID.randomUUID().toString()
-        val now = Timestamp.now()
+        val nowMs = System.currentTimeMillis()
+        val serverNow = FieldValue.serverTimestamp()
         val namesMap = linkedMapOf<String, String>()
         namesMap[myUid] = myName.take(60).ifBlank { "Memory Keeper" }
         members.forEach { (uid, name) ->
@@ -323,10 +319,10 @@ class E2eeFirestoreTransport(
             "disappearingSeconds" to 0L,
             "typingUid" to "",
             "typingName" to "",
-            "typingAt" to now,
-            "lastActivityAt" to now,
+            "typingAt" to serverNow,
+            "lastActivityAt" to serverNow,
             "createdBy" to myUid,
-            "createdAt" to now
+            "createdAt" to serverNow
         )
         conversationsCol().document(convId).set(doc).await()
         E2eeConversationDoc(
@@ -338,9 +334,9 @@ class E2eeFirestoreTransport(
             memberNames = namesMap,
             distributionId = distId,
             disappearingSeconds = 0L,
-            lastActivityMs = now.toDate().time,
+            lastActivityMs = nowMs,
             createdBy = myUid,
-            createdAtMs = now.toDate().time
+            createdAtMs = nowMs
         )
     }
 
@@ -369,13 +365,13 @@ class E2eeFirestoreTransport(
 
     suspend fun setTyping(convId: String, uid: String, displayName: String, typing: Boolean): Result<Unit> =
         runFirestoreOp(OperationType.UPDATE, "e2eeConversations/$convId") {
-            val now = Timestamp.now()
+            val serverNow = FieldValue.serverTimestamp()
             conversationsCol().document(convId).update(
                 mapOf(
                     "typingUid" to if (typing) uid else "",
                     "typingName" to if (typing) displayName.take(60) else "",
-                    "typingAt" to now,
-                    "lastActivityAt" to now
+                    "typingAt" to serverNow,
+                    "lastActivityAt" to serverNow
                 )
             ).await()
         }
@@ -386,14 +382,14 @@ class E2eeFirestoreTransport(
             conversationsCol().document(convId).update(
                 mapOf(
                     "disappearingSeconds" to bounded,
-                    "lastActivityAt" to Timestamp.now()
+                    "lastActivityAt" to FieldValue.serverTimestamp()
                 )
             ).await()
         }
 
     suspend fun touchConversationActivity(convId: String): Result<Unit> =
         runFirestoreOp(OperationType.UPDATE, "e2eeConversations/$convId") {
-            conversationsCol().document(convId).update("lastActivityAt", Timestamp.now()).await()
+            conversationsCol().document(convId).update("lastActivityAt", FieldValue.serverTimestamp()).await()
         }
 
     // --- Ephemeral Pending Ciphertext Envelopes ---
@@ -410,7 +406,6 @@ class E2eeFirestoreTransport(
         attachmentId: String? = null
     ): Result<Unit> = runFirestoreOp(OperationType.CREATE, "e2eePendingEnvelopes/$envelopeId") {
         val nowMs = System.currentTimeMillis()
-        val now = Timestamp(Date(nowMs))
         val expires = Timestamp(Date(nowMs + ENVELOPE_TTL_MS))
         val data = hashMapOf<String, Any>(
             "envelopeId" to envelopeId,
@@ -421,7 +416,7 @@ class E2eeFirestoreTransport(
             "recipientDeviceId" to recipientDeviceId,
             "envelopeKind" to envelopeKind,
             "ciphertextBase64" to ciphertextBase64,
-            "createdAt" to now,
+            "createdAt" to FieldValue.serverTimestamp(),
             "expiresAt" to expires
         )
         if (!attachmentId.isNullOrBlank()) {
@@ -506,7 +501,7 @@ class E2eeFirestoreTransport(
                 "ciphertextBase64" to ciphertextBase64,
                 "sha256Hex" to sha256Hex,
                 "byteLength" to byteLength,
-                "createdAt" to Timestamp.now()
+                "createdAt" to FieldValue.serverTimestamp()
             )
         ).await()
     }
@@ -548,7 +543,7 @@ class E2eeFirestoreTransport(
         runFirestoreOp(OperationType.WRITE, "e2eeUserControls/$myUid/blocked/$peerUid") {
             val data = hashMapOf<String, Any>(
                 "blockedUid" to peerUid,
-                "createdAt" to Timestamp.now()
+                "createdAt" to FieldValue.serverTimestamp()
             )
             if (reason.isNotBlank()) data["reason"] = reason.take(200)
             blockedCol(myUid).document(peerUid).set(data).await()
@@ -576,8 +571,8 @@ class E2eeFirestoreTransport(
                 "reporterUid" to reporterUid,
                 "reportedUid" to reportedUid,
                 "conversationId" to conversationId.take(260),
-                "reason" to reason.trim().take(500).ifBlank { "Reported from encrypted chat" },
-                "createdAt" to Timestamp.now()
+                "reason" to reason.trim().take(500).ifBlank { "Reported from chat" },
+                "createdAt" to FieldValue.serverTimestamp()
             )
         ).await()
     }
@@ -590,7 +585,7 @@ class E2eeFirestoreTransport(
                     "deviceId" to deviceId.toString(),
                     "token" to token.take(1024),
                     "platform" to "ANDROID",
-                    "updatedAt" to Timestamp.now()
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
         }
@@ -622,51 +617,58 @@ class E2eeFirestoreTransport(
                 "body" to body,
                 "conversationId" to conversationId.take(260),
                 "read" to false,
-                "createdAt" to Timestamp.now()
+                "createdAt" to FieldValue.serverTimestamp()
             )
         ).await()
     }
 
-    private fun DocumentSnapshot.toKeyBundle(): PublicDeviceKeyBundle = PublicDeviceKeyBundle(
-        userId = getString("userId").orEmpty(),
-        deviceId = (getLong("deviceId") ?: 1L).toInt(),
-        registrationId = (getLong("registrationId") ?: 0L).toInt(),
-        identityKeyBase64 = getString("identityKeyBase64").orEmpty(),
-        signedPreKeyId = (getLong("signedPreKeyId") ?: 0L).toInt(),
-        signedPreKeyBase64 = getString("signedPreKeyBase64").orEmpty(),
-        signedPreKeySigBase64 = getString("signedPreKeySigBase64").orEmpty(),
-        kyberPreKeyId = (getLong("kyberPreKeyId") ?: 0L).toInt(),
-        kyberPreKeyBase64 = getString("kyberPreKeyBase64").orEmpty(),
-        kyberPreKeySigBase64 = getString("kyberPreKeySigBase64").orEmpty(),
-        displayName = getString("displayName").orEmpty(),
-        photoUrl = getString("photoUrl").orEmpty(),
-        online = getBoolean("online") == true,
-        lastSeenMs = getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L,
-        updatedAtMs = getTimestamp("updatedAt")?.toDate()?.time ?: 0L
-    )
+    private fun DocumentSnapshot.toKeyBundle(): PublicDeviceKeyBundle {
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return PublicDeviceKeyBundle(
+            userId = getString("userId").orEmpty(),
+            deviceId = (getLong("deviceId") ?: 1L).toInt(),
+            registrationId = (getLong("registrationId") ?: 0L).toInt(),
+            identityKeyBase64 = getString("identityKeyBase64").orEmpty(),
+            signedPreKeyId = (getLong("signedPreKeyId") ?: 0L).toInt(),
+            signedPreKeyBase64 = getString("signedPreKeyBase64").orEmpty(),
+            signedPreKeySigBase64 = getString("signedPreKeySigBase64").orEmpty(),
+            kyberPreKeyId = (getLong("kyberPreKeyId") ?: 0L).toInt(),
+            kyberPreKeyBase64 = getString("kyberPreKeyBase64").orEmpty(),
+            kyberPreKeySigBase64 = getString("kyberPreKeySigBase64").orEmpty(),
+            displayName = getString("displayName").orEmpty(),
+            photoUrl = getString("photoUrl").orEmpty(),
+            online = getBoolean("online") == true,
+            lastSeenMs = getTimestamp("lastSeenAt", est)?.toDate()?.time ?: 0L,
+            updatedAtMs = getTimestamp("updatedAt", est)?.toDate()?.time ?: 0L
+        )
+    }
 
     @Suppress("UNCHECKED_CAST")
-    private fun DocumentSnapshot.toConversationDoc(): E2eeConversationDoc = E2eeConversationDoc(
-        id = getString("id") ?: id,
-        isGroup = getBoolean("isGroup") == true,
-        title = getString("title").orEmpty(),
-        memberUids = (get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
-        adminUids = (get("adminUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
-        memberNames = (get("memberNames") as? Map<*, *>)
-            ?.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }
-            ?.toMap()
-            .orEmpty(),
-        distributionId = getString("distributionId").orEmpty(),
-        disappearingSeconds = getLong("disappearingSeconds") ?: 0L,
-        typingUid = getString("typingUid").orEmpty(),
-        typingName = getString("typingName").orEmpty(),
-        typingAtMs = getTimestamp("typingAt")?.toDate()?.time ?: 0L,
-        lastActivityMs = getTimestamp("lastActivityAt")?.toDate()?.time ?: 0L,
-        createdBy = getString("createdBy").orEmpty(),
-        createdAtMs = getTimestamp("createdAt")?.toDate()?.time ?: 0L
-    )
+    private fun DocumentSnapshot.toConversationDoc(): E2eeConversationDoc {
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        return E2eeConversationDoc(
+            id = getString("id") ?: id,
+            isGroup = getBoolean("isGroup") == true,
+            title = getString("title").orEmpty(),
+            memberUids = (get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+            adminUids = (get("adminUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+            memberNames = (get("memberNames") as? Map<*, *>)
+                ?.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }
+                ?.toMap()
+                .orEmpty(),
+            distributionId = getString("distributionId").orEmpty(),
+            disappearingSeconds = getLong("disappearingSeconds") ?: 0L,
+            typingUid = getString("typingUid").orEmpty(),
+            typingName = getString("typingName").orEmpty(),
+            typingAtMs = getTimestamp("typingAt", est)?.toDate()?.time ?: 0L,
+            lastActivityMs = getTimestamp("lastActivityAt", est)?.toDate()?.time ?: 0L,
+            createdBy = getString("createdBy").orEmpty(),
+            createdAtMs = getTimestamp("createdAt", est)?.toDate()?.time ?: 0L
+        )
+    }
 
     private fun DocumentSnapshot.toPendingEnvelope(): PendingEnvelopeDoc? {
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
         val id = getString("envelopeId") ?: id
         val ct = getString("ciphertextBase64") ?: return null
         val sender = getString("senderUid") ?: return null
@@ -681,8 +683,8 @@ class E2eeFirestoreTransport(
             envelopeKind = getString("envelopeKind") ?: EnvelopeKinds.SIGNAL_MSG,
             ciphertextBase64 = ct,
             attachmentId = getString("attachmentId"),
-            expiresAtMs = getTimestamp("expiresAt")?.toDate()?.time ?: 0L,
-            createdAtMs = getTimestamp("createdAt")?.toDate()?.time ?: 0L
+            expiresAtMs = getTimestamp("expiresAt", est)?.toDate()?.time ?: 0L,
+            createdAtMs = getTimestamp("createdAt", est)?.toDate()?.time ?: 0L
         )
     }
 

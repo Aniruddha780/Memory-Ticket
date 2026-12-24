@@ -285,7 +285,7 @@ fun DisappearingTimerDialog(
         text = {
             Column {
                 Text(
-                    text = "New encrypted messages automatically delete from your device after this time.",
+                    text = "New messages will automatically clear from this chat after the time you pick.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ChatPalette.SecondaryBrown
                 )
@@ -340,7 +340,7 @@ fun ReportUserDialog(
         text = {
             Column {
                 Text(
-                    text = "No decrypted message content is attached automatically. Describe what happened:",
+                    text = "Messages are not attached automatically. Tell us what happened:",
                     style = MaterialTheme.typography.bodySmall,
                     color = ChatPalette.SecondaryBrown
                 )
@@ -357,7 +357,7 @@ fun ReportUserDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(reason.ifBlank { "Reported from encrypted chat" }) },
+                onClick = { onSubmit(reason.ifBlank { "Reported from chat" }) },
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = ChatPalette.WarningTerracotta, contentColor = ChatPalette.Background),
                 modifier = Modifier.testTag("submit_report_button")
@@ -668,7 +668,7 @@ fun TicketPickerDialog(
         text = {
             if (tickets.isEmpty()) {
                 Text(
-                    text = "Create a Memory Ticket first to share it encrypted inside chat.",
+                    text = "Create a Memory Ticket first to share it in chat.",
                     color = ChatPalette.SecondaryBrown,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -989,7 +989,7 @@ fun InviteLinkDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Share this link on WhatsApp, Instagram, or SMS. When your friend taps or pastes it in Ticket Memories, they can join your private chat.",
+                    text = "Your personal invite link never changes. Share it anywhere — friends who open or paste it in Ticket Memories can chat with you right away.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ChatPalette.SecondaryBrown
                 )

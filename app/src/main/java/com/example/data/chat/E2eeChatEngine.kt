@@ -84,7 +84,7 @@ class E2eeChatEngine(
     private var expiryJob: Job? = null
     private var activeConversationId: String? = null
 
-    private val _syncStatus = MutableStateFlow("Initializing encryption…")
+    private val _syncStatus = MutableStateFlow("Connecting…")
     val syncStatus: StateFlow<String> = _syncStatus.asStateFlow()
 
     private val _isOnline = MutableStateFlow(true)
@@ -144,18 +144,20 @@ class E2eeChatEngine(
         registerNetworkMonitor()
         scope.launch {
             try {
-                _syncStatus.value = "Setting up Signal keys…"
+                _syncStatus.value = "Connecting…"
                 val init = crypto.ensureInitialized(ownerName, ownerPhotoUrl)
+                // Start listeners immediately so chats and incoming messages appear right away
+                startListeners()
                 transport.upsertDirectoryProfile(ownerUid, ownerName, ownerPhotoUrl)
                 transport.publishKeyBundle(init.publicBundle, init.oneTimePreKeys, online = true)
                     .onSuccess {
                         crypto.markBundlePublished()
                         _keysReady.value = true
-                        _syncStatus.value = "End-to-end encrypted"
+                        _syncStatus.value = "Ready"
                     }
                     .onFailure {
                         _keysReady.value = true
-                        _syncStatus.value = "Offline · encrypted locally"
+                        _syncStatus.value = "Offline"
                     }
 
                 // Replenish one-time prekeys if getting low
@@ -174,15 +176,14 @@ class E2eeChatEngine(
                     set.forEach { dao.setPeerBlocked(ownerUid, it, true) }
                 }
 
-                startListeners()
                 startBackgroundLoops()
                 flushOutbox()
                 purgeExpiredMessages()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to initialize E2EE engine", e)
-                _syncStatus.value = "Encryption setup delayed"
+                Log.e(TAG, "Failed to initialize chat engine", e)
+                _syncStatus.value = "Offline"
             }
         }
     }
@@ -262,7 +263,7 @@ class E2eeChatEngine(
                             processIncomingEnvelopes(pending)
                         }
                     }
-                    _syncStatus.value = "End-to-end encrypted"
+                    _syncStatus.value = "Ready"
                 }
             }
 
@@ -330,7 +331,7 @@ class E2eeChatEngine(
                 adminUidsCsv = convDoc.adminUids.joinToString(","),
                 memberNamesJson = MemberNamesCodec.encode(convDoc.memberNames),
                 distributionId = convDoc.distributionId,
-                lastMessagePreview = "Encrypted group created",
+                lastMessagePreview = "Chat created",
                 lastMessageAtMs = convDoc.createdAtMs,
                 createdAtMs = convDoc.createdAtMs
             )
@@ -711,7 +712,7 @@ class E2eeChatEngine(
             val sessionReady = ensureSessionWithPeer(peerUid)
             if (!sessionReady) {
                 dao.updateMessageStatus(ownerUid, localMessageId, DeliveryStatuses.FAILED, System.currentTimeMillis())
-                return Result.failure(IllegalStateException("Recipient hasn't opened encrypted chat yet to publish their public key."))
+                return Result.failure(IllegalStateException("This person hasn't opened Inbox on their phone yet. Please try again after they sign in."))
             }
             val encrypted = try {
                 crypto.encryptDirect(peerUid, SignalCryptoManager.DEFAULT_DEVICE_ID, plaintext)
