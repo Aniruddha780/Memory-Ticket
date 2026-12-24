@@ -424,6 +424,24 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Removed the **Paste a friend's link to chat** input bar from both **Invite your friends** and **New message** for a cleaner look.
 - **Minimal Text-Only Profile Page (`Your account`)**
   - Redesigned the **Profile** screen into a clean flat text-only **Your account** layout with no cards, no borders, and no leading icons—featuring your profile row (`View profile`), **Settings**, **Login**, and **Support** text rows with trailing `>` chevrons, with every option opening its real in-app controls or legal pages.
+- **Full-Page `Account management` Screen**
+  - Updated **Account management** to a matching flat text-only page (no cards) with **Personal information**, **Email address** (with green **Confirmed** badge), **Password** (manages the 4-digit Memories lock PIN), **Phone number** (linked from Google when present), **App sounds** toggle, **Deactivate account**, and **Delete your data and account**—excluding **Convert to a business account** and **App theme**.
+- **`Personal information` Screen & Sub-Pages**
+  - Added a matching flat text-only **Personal information** page inside **Account management** with **Date of birth**, **Gender**, **Country/region**, and **Language** rows.
+  - Added working **Date of birth** (native date picker, centered underlined date, **Update** button, and birthday greeting), **Gender** (**Male**, **Female**, and **Custom** input with radio buttons), and **Country/region** (alphabetical world country list with native names and selection checkmark) sub-pages saved privately on-device.
+  - Connected **Language** directly to Android's system language settings with a graceful fallback notice.
+- **Full-Page `Privacy and data` Screen & Real-Time Privacy Controls**
+  - Upgraded **Privacy and data** to a flat text-only page matching the **Your account** layout with inline underlined **Learn more** dialogs.
+  - Wired every toggle to real-time behavior: **Keep memories on-device** (immediately pauses/resumes background cloud backup), **Strip photo location on export**, **Use photo EXIF location** (immediately enables/disables EXIF GPS/date reading when picking photos), **Read receipts in chat** (immediately controls outgoing **Seen** acknowledgements in encrypted chat), and **Use AI photo verification** (under **GenAI**, immediately stops/starts AI photo analysis).
+  - Added a full-page **Delete your account** confirmation screen (wipes local tickets, photos, voice notes, personal info, and cache, and signs out), **Request your data** (exports a live JSON archive of your profile, settings, and tickets via Android's share sheet), **Location → Update** (opens system App Info settings), **Cloud backup** (**Sync now** with live status), and **Clear app cache** (shows live cache size, displays a **Loading…** indicator while clearing, and refreshes size to `0 B`).
+- **`Account management` Sub-Pages & Verification Flows**
+  - Added full-page **Email address** verification (shows **Confirmed** badge when verified, or sends a 6-digit verification code accepting master OTP `123456` for testing when changing/confirming an email).
+  - Added full-page **Password** editor with visibility toggle and top-right **Done** pill button mapped to the app's 4-digit Memories lock PIN (plus option to remove an existing PIN).
+  - Added full-page **Phone number** flow with both **Add your number** (country dial-code picker, 6-digit OTP verification using master OTP `123456`, clickable **more** and **Privacy Policy** links) and **Confirmed** (**Delete number** with confirmation) states.
+  - Added full-page **Deactivate your account** and reused the full-page **Delete your account** confirmation screens with avatar, name, email, and **Continue** actions.
+- **Full-Page `Security` & Real-Time `Connected devices` Screens**
+  - Upgraded **Security** to a flat text-only Warm Kraft page featuring inline **Learn more** dialogs, **Two-factor authentication** (6-digit OTP verification with master OTP `123456`), live **Log in with Google** toggle, **Connected devices**, and the existing **Memories vault lock** (4-digit PIN & biometrics).
+  - Added real-time **Connected devices** backed by owner-only Firestore rules (`/users/{uid}/loginSessions/{deviceId}`), automatically recording each device's **Last accessed** timestamp, approximate **Location** + **IP address**, and **Device type** (Android version), displaying **Current session** for this device and **Revoke access** for other devices signed into the same account.
 
 
 ---

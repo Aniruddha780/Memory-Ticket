@@ -1165,6 +1165,7 @@ class E2eeChatEngine(
     }
 
     private suspend fun sendReadReceiptsForConversation(convId: String) {
+        if (!com.example.data.local.PreferencesRepository.isReadReceiptsEnabledSync(appContext)) return
         val unread = dao.getUnreadIncomingMessages(ownerUid, convId)
         if (unread.isEmpty()) return
         unread.forEach { msg ->

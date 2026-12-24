@@ -1,8 +1,18 @@
 package com.example.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import com.example.ui.screens.PersonalInfoStorage
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AlbumRepository
@@ -419,7 +429,7 @@ class TicketMemoriesViewModel(
         onLoaded: ((String?) -> Unit)? = null
     ) {
         viewModelScope.launch {
-            val metadata = if (runAiVerification) {
+            val metadata = if (runAiVerification && preferences.value.useExifLocation) {
                 metadataExtractor?.extract(uri) ?: PhotoExifMetadata()
             } else {
                 PhotoExifMetadata()
@@ -474,7 +484,11 @@ class TicketMemoriesViewModel(
             val current = _currentDraft.value
             val maxAllowed = current.templateType.maxPhotos
             val trimmed = uris.take(maxAllowed)
-            val primaryMetadata = metadataExtractor?.extract(trimmed.first()) ?: PhotoExifMetadata()
+            val primaryMetadata = if (preferences.value.useExifLocation) {
+                metadataExtractor?.extract(trimmed.first()) ?: PhotoExifMetadata()
+            } else {
+                PhotoExifMetadata()
+            }
             val savedPaths = trimmed.mapNotNull { repository.persistPhotoUri(it) }
             if (savedPaths.isEmpty()) {
                 _toastMessage.value = "Photo Unsupported | Unable to load the selected images. Please try again."
@@ -513,6 +527,10 @@ class TicketMemoriesViewModel(
         applyToDraft: Boolean
     ) {
         aiJob?.cancel()
+        if (!preferences.value.aiPhotoAnalysisEnabled) {
+            _photoAiState.value = PhotoAiState.Idle
+            return
+        }
         lastAnalyzedPhotoPath = photoPath
         if (applyToDraft) applyPendingAiToDraft = true
         _photoAiState.value = PhotoAiState.Analyzing
@@ -635,6 +653,7 @@ class TicketMemoriesViewModel(
     }
 
     private fun pushTicketToCloudAsync(ticket: TicketDraft) {
+        if (preferences.value.keepLocalOnly) return
         val syncRepo = ticketSyncRepository ?: return
         val uid = _authSession.value.userId ?: return
         viewModelScope.launch {
@@ -984,6 +1003,100 @@ class TicketMemoriesViewModel(
 
     fun updateStripMetadata(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateStripMetadata(enabled) }
+    }
+
+    fun updateUseExifLocation(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateUseExifLocation(enabled) }
+    }
+
+    fun updateReadReceiptsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateReadReceiptsEnabled(enabled) }
+    }
+
+    fun updateAiPhotoAnalysisEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.updateAiPhotoAnalysisEnabled(enabled)
+            if (!enabled) {
+                aiJob?.cancel()
+                _photoAiState.value = PhotoAiState.Idle
+            }
+        }
+    }
+
+    fun exportUserDataJson(
+        context: Context,
+        userEmail: String?,
+        isSignedIn: Boolean,
+        onComplete: (File?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val prefs = preferences.value
+                    val stripLocation = prefs.stripMetadataOnExport
+                    val personal = PersonalInfoStorage.load(context)
+                    val tickets = repository.getAllTicketsOnce()
+
+                    val root = JSONObject().apply {
+                        put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date()))
+                        put("app", "Ticket Memories")
+                        put("account", JSONObject().apply {
+                            put("displayName", prefs.displayName)
+                            put("signedIn", isSignedIn)
+                            if (isSignedIn && !userEmail.isNullOrBlank()) put("email", userEmail)
+                        })
+                        put("personalInformation", JSONObject().apply {
+                            put("dateOfBirth", personal.formattedDateOfBirth)
+                            put("gender", personal.formattedGender)
+                            put("countryRegion", personal.countryDisplayName)
+                            put("language", Locale.getDefault().toLanguageTag())
+                        })
+                        put("privacySettings", JSONObject().apply {
+                            put("keepMemoriesOnDevice", prefs.keepLocalOnly)
+                            put("stripPhotoLocationOnExport", prefs.stripMetadataOnExport)
+                            put("usePhotoExifLocation", prefs.useExifLocation)
+                            put("readReceiptsEnabled", prefs.readReceiptsEnabled)
+                            put("aiPhotoVerificationEnabled", prefs.aiPhotoAnalysisEnabled)
+                            put("soundEffectsEnabled", prefs.soundEffectsEnabled)
+                            put("anniversaryRemindersEnabled", prefs.anniversaryRemindersEnabled)
+                        })
+                        val ticketsArray = JSONArray()
+                        tickets.forEach { t ->
+                            ticketsArray.put(JSONObject().apply {
+                                put("id", t.id)
+                                put("serialNumber", t.serialNumber)
+                                put("title", t.title)
+                                put("names", t.names)
+                                put("extraDetail", t.extraDetail)
+                                put("templateType", t.templateType.name)
+                                put("dateText", t.dateText)
+                                put("timeText", t.timeText)
+                                if (!stripLocation) {
+                                    put("location", t.location)
+                                    t.latitude?.let { put("latitude", it) }
+                                    t.longitude?.let { put("longitude", it) }
+                                }
+                                put("message", t.message)
+                                put("isFavorite", t.isFavorite)
+                                put("isArchived", t.isArchived)
+                                put("isInRecycleBin", t.deletedAtEpochMs != null)
+                                put("hasVoiceNote", !t.voiceNotePath.isNullOrBlank())
+                                put("voiceNoteDurationMs", t.voiceNoteDurationMs)
+                            })
+                        }
+                        put("ticketCount", tickets.size)
+                        put("tickets", ticketsArray)
+                    }
+
+                    val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                    val outFile = File(exportsDir, "ticket_memories_data_$stamp.json")
+                    outFile.writeText(root.toString(2))
+                    outFile
+                }.getOrNull()
+            }
+            onComplete(file)
+        }
     }
 
     fun acceptTerms() {

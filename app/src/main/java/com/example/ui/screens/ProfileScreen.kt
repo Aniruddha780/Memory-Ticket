@@ -72,6 +72,10 @@ fun ProfileScreen(
     onUpdateDisplayName: (String) -> Unit,
     onUpdateKeepLocalOnly: (Boolean) -> Unit,
     onUpdateStripMetadata: (Boolean) -> Unit,
+    onUpdateUseExifLocation: (Boolean) -> Unit = {},
+    onUpdateReadReceiptsEnabled: (Boolean) -> Unit = {},
+    onUpdateAiPhotoAnalysisEnabled: (Boolean) -> Unit = {},
+    onRequestDataExport: ((java.io.File?) -> Unit) -> Unit = { cb -> cb(null) },
     onSetMemoriesPin: (String) -> Unit,
     onUpdateMemoriesLockEnabled: (Boolean) -> Unit,
     onUpdateMemoriesUseBiometrics: (Boolean) -> Unit,
@@ -110,11 +114,12 @@ fun ProfileScreen(
     val biometricsSupported = remember(context) { MemoriesLockHelper.canUseBiometrics(context) }
 
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
+    var showAccountManagementPage by remember { mutableStateOf(false) }
+    var showPersonalInfoPage by remember { mutableStateOf(false) }
     var showViewProfileSheet by remember { mutableStateOf(false) }
-    var showAccountSheet by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
-    var showPrivacySheet by remember { mutableStateOf(false) }
-    var showSecuritySheet by remember { mutableStateOf(false) }
+    var showPrivacyDataPage by remember { mutableStateOf(false) }
+    var showSecurityPage by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showNameDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
@@ -130,6 +135,158 @@ fun ProfileScreen(
         LegalDocumentPage(
             document = doc,
             onBack = { activeLegalDoc = null }
+        )
+        return
+    }
+
+    if (showSecurityPage) {
+        SecurityScreen(
+            preferences = preferences,
+            isSignedIn = isSignedIn,
+            biometricsSupported = biometricsSupported,
+            onSignInWithGoogle = onSignInWithGoogle,
+            onSignOut = {
+                showSecurityPage = false
+                onSignOut()
+            },
+            onUpdateMemoriesLockEnabled = onUpdateMemoriesLockEnabled,
+            onUpdateMemoriesUseBiometrics = onUpdateMemoriesUseBiometrics,
+            onRequestSetPin = {
+                pinInput = ""
+                pinConfirm = ""
+                pinError = null
+                showPinDialog = true
+            },
+            onClearMemoriesLock = onClearMemoriesLock,
+            onShowMessage = onShowMessage,
+            onBack = { showSecurityPage = false }
+        )
+        if (showPinDialog) {
+            AlertDialog(
+                onDismissRequest = { showPinDialog = false },
+                title = { Text(if (preferences.hasMemoriesPin) "Change 4-Digit PIN" else "Set 4-Digit PIN") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { v ->
+                                pinInput = v.filter { it.isDigit() }.take(4)
+                                pinError = null
+                            },
+                            label = { Text("Enter 4-digit PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_pin_input")
+                        )
+                        OutlinedTextField(
+                            value = pinConfirm,
+                            onValueChange = { v ->
+                                pinConfirm = v.filter { it.isDigit() }.take(4)
+                                pinError = null
+                            },
+                            label = { Text("Confirm 4-digit PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_pin_confirm_input")
+                        )
+                        if (pinError != null) {
+                            Text(
+                                text = pinError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            when {
+                                pinInput.length != 4 -> pinError = "Enter exactly 4 digits."
+                                pinInput != pinConfirm -> pinError = "PINs do not match."
+                                else -> {
+                                    onSetMemoriesPin(pinInput)
+                                    showPinDialog = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("profile_pin_save_button")
+                    ) { Text("Save PIN") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+                }
+            )
+        }
+        return
+    }
+
+    if (showPrivacyDataPage) {
+        PrivacyAndDataScreen(
+            preferences = preferences,
+            userEmail = userEmail,
+            userPhotoUrl = userPhotoUrl,
+            isSignedIn = isSignedIn,
+            savedCount = savedCount,
+            syncState = syncState,
+            onSyncNow = onSyncNow,
+            onSignInWithGoogle = onSignInWithGoogle,
+            onUpdateKeepLocalOnly = onUpdateKeepLocalOnly,
+            onUpdateStripMetadata = onUpdateStripMetadata,
+            onUpdateUseExifLocation = onUpdateUseExifLocation,
+            onUpdateReadReceiptsEnabled = onUpdateReadReceiptsEnabled,
+            onUpdateAiPhotoAnalysisEnabled = onUpdateAiPhotoAnalysisEnabled,
+            onRequestDataExport = onRequestDataExport,
+            onDeleteAccountAndData = {
+                showPrivacyDataPage = false
+                onClearAllMemories()
+                if (isSignedIn) onSignOut()
+            },
+            onShowMessage = onShowMessage,
+            onBack = { showPrivacyDataPage = false }
+        )
+        return
+    }
+
+    if (showPersonalInfoPage) {
+        PersonalInformationScreen(
+            onShowMessage = onShowMessage,
+            onBack = { showPersonalInfoPage = false }
+        )
+        return
+    }
+
+    if (showAccountManagementPage) {
+        AccountManagementScreen(
+            preferences = preferences,
+            userEmail = userEmail,
+            userPhotoUrl = userPhotoUrl,
+            isSignedIn = isSignedIn,
+            isAuthInProgress = isAuthInProgress,
+            savedCount = savedCount,
+            onOpenPersonalInfo = { showPersonalInfoPage = true },
+            onSetMemoriesPin = onSetMemoriesPin,
+            onClearMemoriesLock = onClearMemoriesLock,
+            onUpdateSoundEffects = onUpdateSoundEffects,
+            onOpenPrivacyPolicy = { activeLegalDoc = LegalDocumentType.PRIVACY_POLICY },
+            onSignInWithGoogle = onSignInWithGoogle,
+            onDeactivateAccount = {
+                showAccountManagementPage = false
+                onSignOut()
+            },
+            onDeleteAccountAndData = {
+                showAccountManagementPage = false
+                onClearAllMemories()
+                if (isSignedIn) onSignOut()
+            },
+            onShowMessage = onShowMessage,
+            onBack = { showAccountManagementPage = false }
         )
         return
     }
@@ -259,7 +416,7 @@ fun ProfileScreen(
                 AccountMenuRow(
                     title = "Account management",
                     testTag = "profile_account_management_row",
-                    onClick = { showAccountSheet = true }
+                    onClick = { showAccountManagementPage = true }
                 )
             }
             item {
@@ -273,7 +430,7 @@ fun ProfileScreen(
                 AccountMenuRow(
                     title = "Privacy and data",
                     testTag = "profile_privacy_data_row",
-                    onClick = { showPrivacySheet = true }
+                    onClick = { showPrivacyDataPage = true }
                 )
             }
             item {
@@ -331,7 +488,7 @@ fun ProfileScreen(
                 AccountMenuRow(
                     title = "Security",
                     testTag = "profile_security_row",
-                    onClick = { showSecuritySheet = true }
+                    onClick = { showSecurityPage = true }
                 )
             }
             if (isSignedIn) {
@@ -388,23 +545,6 @@ fun ProfileScreen(
         )
     }
 
-    if (showAccountSheet) {
-        AccountManagementSheet(
-            preferences = preferences,
-            userEmail = userEmail,
-            isSignedIn = isSignedIn,
-            isAuthInProgress = isAuthInProgress,
-            syncState = syncState,
-            onEditName = {
-                draftName = preferences.displayName
-                showNameDialog = true
-            },
-            onSyncNow = onSyncNow,
-            onSignInWithGoogle = onSignInWithGoogle,
-            onDismiss = { showAccountSheet = false }
-        )
-    }
-
     if (showNotificationsSheet) {
         NotificationsSettingsSheet(
             preferences = preferences,
@@ -413,33 +553,6 @@ fun ProfileScreen(
             onRequestNotificationPermission = { perm -> notifPermissionLauncher.launch(perm) },
             onShowMessage = onShowMessage,
             onDismiss = { showNotificationsSheet = false }
-        )
-    }
-
-    if (showPrivacySheet) {
-        PrivacyDataSheet(
-            preferences = preferences,
-            onUpdateKeepLocalOnly = onUpdateKeepLocalOnly,
-            onUpdateStripMetadata = onUpdateStripMetadata,
-            onRequestClearAll = { showClearDialog = true },
-            onDismiss = { showPrivacySheet = false }
-        )
-    }
-
-    if (showSecuritySheet) {
-        SecuritySettingsSheet(
-            preferences = preferences,
-            biometricsSupported = biometricsSupported,
-            onUpdateMemoriesLockEnabled = onUpdateMemoriesLockEnabled,
-            onUpdateMemoriesUseBiometrics = onUpdateMemoriesUseBiometrics,
-            onRequestSetPin = {
-                pinInput = ""
-                pinConfirm = ""
-                pinError = null
-                showPinDialog = true
-            },
-            onClearMemoriesLock = onClearMemoriesLock,
-            onDismiss = { showSecuritySheet = false }
         )
     }
 

@@ -253,8 +253,14 @@ fun TicketMemoriesApp(
         }
     )
 
+    val appContextForSession = LocalContext.current
     LaunchedEffect(currentUserId, userDisplayName) {
         viewModel.onAuthUserChanged(currentUserId, userDisplayName)
+        if (currentUserId != null) {
+            runCatching {
+                com.example.data.remote.ConnectedDevicesRepository(appContextForSession).recordCurrentSession()
+            }
+        }
     }
 
     LaunchedEffect(authErrorMessage) {
@@ -1054,6 +1060,17 @@ fun TicketMemoriesApp(
                             onUpdateDisplayName = viewModel::updateDisplayName,
                             onUpdateKeepLocalOnly = viewModel::updateKeepLocalOnly,
                             onUpdateStripMetadata = viewModel::updateStripMetadata,
+                            onUpdateUseExifLocation = viewModel::updateUseExifLocation,
+                            onUpdateReadReceiptsEnabled = viewModel::updateReadReceiptsEnabled,
+                            onUpdateAiPhotoAnalysisEnabled = viewModel::updateAiPhotoAnalysisEnabled,
+                            onRequestDataExport = { onDone ->
+                                viewModel.exportUserDataJson(
+                                    context = context,
+                                    userEmail = userEmail,
+                                    isSignedIn = currentUserId != null,
+                                    onComplete = onDone
+                                )
+                            },
                             onSetMemoriesPin = { pin ->
                                 viewModel.setMemoriesPin(pin)
                                 isMemoriesUnlocked = true

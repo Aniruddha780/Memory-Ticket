@@ -175,6 +175,25 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(albumId);
       }
+
+      match /loginSessions/{deviceId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+
+        allow create, update: if isOwner(userId) &&
+                                 isValidId(userId) &&
+                                 isValidId(deviceId) &&
+                                 incoming().userId == request.auth.uid &&
+                                 incoming().deviceId == deviceId &&
+                                 incoming().keys().hasAll(['userId', 'deviceId', 'deviceType', 'deviceModel', 'locationText', 'ipAddress', 'lastAccessedAt']) &&
+                                 incoming().keys().hasOnly(['userId', 'deviceId', 'deviceType', 'deviceModel', 'locationText', 'ipAddress', 'lastAccessedAt']) &&
+                                 incoming().deviceType is string && incoming().deviceType.size() >= 1 && incoming().deviceType.size() <= 40 &&
+                                 incoming().deviceModel is string && incoming().deviceModel.size() <= 80 &&
+                                 incoming().locationText is string && incoming().locationText.size() <= 120 &&
+                                 incoming().ipAddress is string && incoming().ipAddress.size() <= 64 &&
+                                 incoming().lastAccessedAt is timestamp && incoming().lastAccessedAt <= request.time;
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(deviceId);
+      }
     }
 
     function isValidSharedAlbum(data) {

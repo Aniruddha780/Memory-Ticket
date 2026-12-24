@@ -18,6 +18,9 @@ data class UserPreferences(
     val defaultExportFormat: ExportFormat = ExportFormat.PNG,
     val keepLocalOnly: Boolean = true,
     val stripMetadataOnExport: Boolean = true,
+    val useExifLocation: Boolean = true,
+    val readReceiptsEnabled: Boolean = true,
+    val aiPhotoAnalysisEnabled: Boolean = true,
     val hasAcceptedTerms: Boolean = false,
     val memoriesLockEnabled: Boolean = false,
     val memoriesUseBiometrics: Boolean = true,
@@ -38,6 +41,9 @@ class PreferencesRepository(private val context: Context) {
         val EXPORT_FORMAT = stringPreferencesKey("export_format")
         val KEEP_LOCAL_ONLY = booleanPreferencesKey("keep_local_only")
         val STRIP_METADATA = booleanPreferencesKey("strip_metadata")
+        val USE_EXIF_LOCATION = booleanPreferencesKey("use_exif_location")
+        val READ_RECEIPTS_ENABLED = booleanPreferencesKey("read_receipts_enabled")
+        val AI_PHOTO_ANALYSIS_ENABLED = booleanPreferencesKey("ai_photo_analysis_enabled")
         val HAS_ACCEPTED_TERMS = booleanPreferencesKey("has_accepted_terms")
         val MEMORIES_LOCK_ENABLED = booleanPreferencesKey("memories_lock_enabled")
         val MEMORIES_USE_BIOMETRICS = booleanPreferencesKey("memories_use_biometrics")
@@ -96,11 +102,13 @@ class PreferencesRepository(private val context: Context) {
             onboardingPrefs.edit().putBoolean(KEY_TERMS_ACCEPTED, true).commit()
         }
         val soundEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: true
+        val readReceipts = prefs[Keys.READ_RECEIPTS_ENABLED] ?: true
         val remindersEnabled = prefs[Keys.ANNIVERSARY_REMINDERS_ENABLED] ?: false
         val remHour = (prefs[Keys.REMINDER_HOUR] ?: 9).coerceIn(0, 23)
         val remMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59)
         onboardingPrefs.edit()
             .putBoolean(KEY_SOUND_ENABLED, soundEnabled)
+            .putBoolean(KEY_READ_RECEIPTS_ENABLED, readReceipts)
             .putBoolean(KEY_REMINDERS_ENABLED, remindersEnabled)
             .putInt(KEY_REMINDER_HOUR, remHour)
             .putInt(KEY_REMINDER_MINUTE, remMinute)
@@ -111,6 +119,9 @@ class PreferencesRepository(private val context: Context) {
             defaultExportFormat = ExportFormat.entries.firstOrNull { it.name == formatStr } ?: ExportFormat.PNG,
             keepLocalOnly = prefs[Keys.KEEP_LOCAL_ONLY] ?: true,
             stripMetadataOnExport = prefs[Keys.STRIP_METADATA] ?: true,
+            useExifLocation = prefs[Keys.USE_EXIF_LOCATION] ?: true,
+            readReceiptsEnabled = readReceipts,
+            aiPhotoAnalysisEnabled = prefs[Keys.AI_PHOTO_ANALYSIS_ENABLED] ?: true,
             hasAcceptedTerms = acceptedFromDataStore || onboardingPrefs.getBoolean(KEY_TERMS_ACCEPTED, false),
             memoriesLockEnabled = prefs[Keys.MEMORIES_LOCK_ENABLED] ?: false,
             memoriesUseBiometrics = prefs[Keys.MEMORIES_USE_BIOMETRICS] ?: true,
@@ -141,6 +152,19 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun updateStripMetadata(enabled: Boolean) {
         context.dataStore.edit { it[Keys.STRIP_METADATA] = enabled }
+    }
+
+    suspend fun updateUseExifLocation(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.USE_EXIF_LOCATION] = enabled }
+    }
+
+    suspend fun updateReadReceiptsEnabled(enabled: Boolean) {
+        onboardingPrefs.edit().putBoolean(KEY_READ_RECEIPTS_ENABLED, enabled).apply()
+        context.dataStore.edit { it[Keys.READ_RECEIPTS_ENABLED] = enabled }
+    }
+
+    suspend fun updateAiPhotoAnalysisEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AI_PHOTO_ANALYSIS_ENABLED] = enabled }
     }
 
     suspend fun acceptTerms() {
@@ -195,8 +219,14 @@ class PreferencesRepository(private val context: Context) {
         private const val ONBOARDING_PREFS_NAME = "ticket_memories_onboarding"
         private const val KEY_TERMS_ACCEPTED = "terms_accepted"
         private const val KEY_SOUND_ENABLED = "sound_effects_enabled"
+        private const val KEY_READ_RECEIPTS_ENABLED = "read_receipts_enabled"
         private const val KEY_REMINDERS_ENABLED = "anniversary_reminders_enabled"
         private const val KEY_REMINDER_HOUR = "reminder_hour"
         private const val KEY_REMINDER_MINUTE = "reminder_minute"
+
+        fun isReadReceiptsEnabledSync(context: Context): Boolean =
+            context.applicationContext
+                .getSharedPreferences(ONBOARDING_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_READ_RECEIPTS_ENABLED, true)
     }
 }
