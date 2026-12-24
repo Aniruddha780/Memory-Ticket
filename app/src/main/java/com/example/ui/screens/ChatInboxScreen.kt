@@ -77,6 +77,7 @@ import com.example.data.remote.ChatRepository
 import com.example.ui.components.BlockedUsersDialog
 import com.example.ui.components.ChatAvatar
 import com.example.ui.components.ChatPalette
+import com.example.ui.components.FindFriendsSetupDialog
 import com.example.ui.components.InviteLinkDialog
 import com.example.ui.components.NewMessageComposeSheet
 import com.example.ui.components.PaperGrainOverlay
@@ -114,6 +115,17 @@ fun ChatInboxScreen(
     var isJoiningByLink by remember { mutableStateOf(false) }
     var showBlockedDialog by remember { mutableStateOf(false) }
     var isCreatingInvite by remember { mutableStateOf(false) }
+    var showPhoneSetupDialog by remember { mutableStateOf(false) }
+    var isSavingPhone by remember { mutableStateOf(false) }
+    val contactPrefs = remember(context) {
+        context.getSharedPreferences("tm_contact_discovery", Context.MODE_PRIVATE)
+    }
+    var hasOwnPhoneHash by remember(currentUserId) {
+        mutableStateOf(
+            currentUserId != null &&
+                !contactPrefs.getString("phone_hash_$currentUserId", null).isNullOrBlank()
+        )
+    }
 
     val conversationsFlow = remember(e2eeEngine) { e2eeEngine?.observeConversations() }
     val conversations by (conversationsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -511,7 +523,49 @@ fun ChatInboxScreen(
                 }
             },
             onJoinByLink = joinByInviteLink,
+            onLoadContactMatches = { hashes ->
+                e2eeEngine.findContactsOnApp(hashes).getOrDefault(emptyList())
+            },
+            hasOwnPhoneHash = hasOwnPhoneHash,
+            onOpenPhoneSetup = {
+                showPeopleDialog = false
+                showPhoneSetupDialog = true
+            },
             onDismiss = { showPeopleDialog = false }
+        )
+    }
+
+    if (showPhoneSetupDialog && e2eeEngine != null && currentUserId != null) {
+        FindFriendsSetupDialog(
+            title = "Add Your Phone Number",
+            isSaving = isSavingPhone,
+            showSkipButton = true,
+            onConfirm = { phone, _ ->
+                if (phone.isBlank()) {
+                    showPhoneSetupDialog = false
+                    showPeopleDialog = true
+                    return@FindFriendsSetupDialog
+                }
+                isSavingPhone = true
+                scope.launch {
+                    e2eeEngine.updateOwnPhoneHash(phone)
+                        .onSuccess { hash ->
+                            contactPrefs.edit()
+                                .putString("phone_hash_$currentUserId", hash)
+                                .putBoolean("contact_setup_done_$currentUserId", true)
+                                .apply()
+                            hasOwnPhoneHash = true
+                            showPhoneSetupDialog = false
+                            showPeopleDialog = true
+                            onShowMessage("Saved | Friends with your number can now find you.")
+                        }
+                        .onFailure { err ->
+                            onShowMessage(err.message ?: "Could not save phone number.")
+                        }
+                    isSavingPhone = false
+                }
+            },
+            onSkip = { showPhoneSetupDialog = false }
         )
     }
 

@@ -7,20 +7,24 @@ import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 /**
  * Lightweight on-device contact suggestion read from [ContactsContract].
- * Contact data never leaves the device — it is only matched locally against
- * already-loaded directory profiles or used to launch the user's own Invite chooser.
+ * Raw contact phone numbers never leave the device — only salted SHA-256 hashes
+ * are compared against registered profiles to find friends already on Ticket Memories.
  */
 data class DeviceContactSuggestion(
     val id: String,
     val displayName: String,
     val phoneNumber: String,
+    val phoneHash: String = "",
     val photoUri: String = ""
 )
 
 object DeviceContactsHelper {
+
+    private const val HASH_DOMAIN_PREFIX = "tm_phone_v1:"
 
     fun hasReadContactsPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(
@@ -28,9 +32,23 @@ object DeviceContactsHelper {
             Manifest.permission.READ_CONTACTS
         ) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Normalizes a phone number by keeping digits (last 10 digits for cross-country matching)
+     * and returns a lowercase 64-character SHA-256 hex digest.
+     * Returns null if fewer than 7 digits are present.
+     */
+    fun hashPhoneNumber(rawNumber: String): String? {
+        val digits = rawNumber.filter { it.isDigit() }
+        if (digits.length < 7) return null
+        val normalized = if (digits.length > 10) digits.takeLast(10) else digits
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest((HASH_DOMAIN_PREFIX + normalized).toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     suspend fun loadSuggestedContacts(
         context: Context,
-        limit: Int = 60
+        limit: Int = 120
     ): List<DeviceContactSuggestion> = withContext(Dispatchers.IO) {
         if (!hasReadContactsPermission(context)) return@withContext emptyList()
 
@@ -62,7 +80,8 @@ object DeviceContactsHelper {
                     val rawNumber = if (numIdx >= 0) cursor.getString(numIdx)?.trim().orEmpty() else ""
                     if (name.isBlank() || rawNumber.isBlank()) continue
 
-                    val dedupeKey = name.lowercase()
+                    val phoneHash = hashPhoneNumber(rawNumber).orEmpty()
+                    val dedupeKey = phoneHash.ifBlank { name.lowercase() }
                     if (!seenKeys.add(dedupeKey)) continue
 
                     val contactId = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else dedupeKey
@@ -72,6 +91,7 @@ object DeviceContactsHelper {
                             id = "${contactId}_${rawNumber.takeLast(4)}",
                             displayName = name,
                             phoneNumber = rawNumber,
+                            phoneHash = phoneHash,
                             photoUri = photoUri
                         )
                     )

@@ -280,6 +280,16 @@ class E2eeChatEngine(
     suspend fun searchUsers(query: String): Result<List<DirectoryUser>> =
         transport.searchDirectoryUsers(query, ownerUid)
 
+    suspend fun findContactsOnApp(phoneHashes: Set<String>): Result<List<DirectoryUser>> =
+        transport.findDirectoryUsersByPhoneHashes(phoneHashes, ownerUid)
+
+    suspend fun updateOwnPhoneHash(rawPhoneNumber: String): Result<String> {
+        val hash = DeviceContactsHelper.hashPhoneNumber(rawPhoneNumber)
+            ?: return Result.failure(IllegalArgumentException("Please enter a valid phone number (at least 7 digits)."))
+        val res = transport.updateDirectoryPhoneHash(ownerUid, ownerName, ownerPhotoUrl, hash)
+        return res.map { hash }
+    }
+
     suspend fun startDirectConversation(peerUid: String, peerName: String, peerPhotoUrl: String = ""): Result<LocalConversationEntity> =
         withContext(Dispatchers.IO) {
             val remote = transport.createOrGetDirectConversation(ownerUid, ownerName, peerUid, peerName)

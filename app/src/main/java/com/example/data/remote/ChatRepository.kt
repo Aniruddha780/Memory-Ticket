@@ -118,7 +118,9 @@ class ChatRepository(private val db: FirebaseFirestore) {
             if (cleanPhoto.isNotEmpty()) {
                 payload["photoUrl"] = cleanPhoto
             }
-            db.collection("chatProfiles").document(uid).set(payload).await()
+            db.collection("chatProfiles").document(uid)
+                .set(payload, com.google.firebase.firestore.SetOptions.merge())
+                .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

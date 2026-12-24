@@ -409,7 +409,11 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
 - **Profile Page Fix**
   - Removed the signed-out redirect block so tapping **Profile** always opens immediately (showing Guest Mode with a **Sign in with Google** card when signed out, or your full profile when signed in).
 - **New Message Compose Sheet & Contact Suggestions**
-  - Added a **pencil-on-a-line** compose button in the top right of **Messages** that opens a unified **New Message** sheet to **search users**, **start a 1:1 message**, **copy/send your invitation link** (or paste a friend's link/code), and **suggest friends from phone contacts** (via on-demand `READ_CONTACTS`, matched strictly on-device with **Message** or **Invite** actions).
+  - Added a **pencil-on-a-line** compose button in the top right of **Messages** that opens a unified **New Message** sheet to **search users**, **start a 1:1 message**, **copy/send your invitation link** (or paste a friend's link/code), and **find friends from phone contacts** (via on-demand `READ_CONTACTS`).
+- **Privacy-Safe Contact Discovery (Post-Login)**
+  - Added a one-time post-login prompt after Google Sign-In to optionally add your phone number (since Google Sign-In ID tokens don't share phone numbers) and grant contacts permission.
+  - Phone numbers and contact numbers are matched using local **SHA-256 hashes** (`phoneHash` on `chatProfiles`) — raw phone numbers are never stored in Firestore.
+  - **New Message** highlights **On Ticket Memories** matches from your contacts first with a direct **Message** button, and lists remaining contacts underneath with an **Invite** button.
 
 
 ---

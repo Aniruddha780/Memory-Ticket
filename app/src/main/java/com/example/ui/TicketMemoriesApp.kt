@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -127,8 +128,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AlbumRepository
 import com.example.data.LocalTicketRepository
 import com.example.data.PhotoMetadataExtractor
+import com.example.data.chat.DeviceContactsHelper
 import com.example.data.chat.E2eeChatEngine
 import com.example.data.chat.IncomingChatBanner
+import com.example.ui.components.FindFriendsSetupDialog
 import com.example.data.local.LocalConversationEntity
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.TicketDatabase
@@ -324,6 +327,32 @@ fun TicketMemoriesApp(
     var pendingCreateAlbumAssignIds by remember { mutableStateOf<Set<Long>?>(null) }
     var isBatchActionBusy by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val contactDiscoveryPrefs = remember(context) {
+        context.getSharedPreferences("tm_contact_discovery", Context.MODE_PRIVATE)
+    }
+    var showFindFriendsPrompt by remember { mutableStateOf(false) }
+    var isSavingFindFriendsPhone by remember { mutableStateOf(false) }
+    val postLoginContactsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            coroutineScope.launch {
+                val engine = e2eeEngine
+                val contacts = DeviceContactsHelper.loadSuggestedContacts(context, limit = 120)
+                val hashes = contacts.mapNotNull { it.phoneHash.takeIf(String::isNotBlank) }.toSet()
+                val matches = if (engine != null && hashes.isNotEmpty()) {
+                    engine.findContactsOnApp(hashes).getOrDefault(emptyList())
+                } else emptyList()
+                if (matches.isNotEmpty()) {
+                    viewModel.showToast("Found ${matches.size} ${if (matches.size == 1) "friend" else "friends"} from your contacts! Open Messages to chat.")
+                } else {
+                    viewModel.showToast("Contacts connected | Open Messages to invite or message friends.")
+                }
+            }
+        }
+    }
 
     // Keep signed-in user searchable in Inbox directory
     LaunchedEffect(currentUserId, userDisplayName, userPhotoUrl) {
@@ -332,6 +361,17 @@ fun TicketMemoriesApp(
                 displayName = userDisplayName.ifBlank { "Memory Keeper" },
                 photoUrl = userPhotoUrl
             )
+        }
+    }
+
+    // Show post-login phone number & contact permission prompt once per Google account
+    LaunchedEffect(currentUserId, hasAcceptedTerms) {
+        val uid = currentUserId ?: return@LaunchedEffect
+        if (!hasAcceptedTerms) return@LaunchedEffect
+        val done = contactDiscoveryPrefs.getBoolean("contact_setup_done_$uid", false)
+        if (!done) {
+            delay(500)
+            showFindFriendsPrompt = true
         }
     }
 
@@ -548,7 +588,6 @@ fun TicketMemoriesApp(
     }
 
     // Native device Camera capture via FileProvider URI (no in-app camera or CAMERA permission needed)
-    val coroutineScope = rememberCoroutineScope()
     var pendingCaptureUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
     var captureForEditorSlot by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -1900,6 +1939,52 @@ fun TicketMemoriesApp(
                 onDismiss = { activeChatBanner = null },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
+
+            if (showFindFriendsPrompt && currentUserId != null) {
+                FindFriendsSetupDialog(
+                    isSaving = isSavingFindFriendsPhone,
+                    onConfirm = { phoneNumber, requestContacts ->
+                        val uid = currentUserId
+                        isSavingFindFriendsPhone = true
+                        coroutineScope.launch {
+                            if (phoneNumber.isNotBlank()) {
+                                val engine = e2eeEngine
+                                if (engine != null) {
+                                    engine.updateOwnPhoneHash(phoneNumber)
+                                        .onSuccess { hash ->
+                                            contactDiscoveryPrefs.edit()
+                                                .putString("phone_hash_$uid", hash)
+                                                .apply()
+                                        }
+                                        .onFailure {
+                                            viewModel.showToast(it.message ?: "Could not save phone number.")
+                                        }
+                                } else {
+                                    DeviceContactsHelper.hashPhoneNumber(phoneNumber)?.let { hash ->
+                                        contactDiscoveryPrefs.edit()
+                                            .putString("phone_hash_$uid", hash)
+                                            .apply()
+                                    }
+                                }
+                            }
+                            contactDiscoveryPrefs.edit()
+                                .putBoolean("contact_setup_done_$uid", true)
+                                .apply()
+                            isSavingFindFriendsPhone = false
+                            showFindFriendsPrompt = false
+                            if (requestContacts && !DeviceContactsHelper.hasReadContactsPermission(context)) {
+                                postLoginContactsLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        }
+                    },
+                    onSkip = {
+                        contactDiscoveryPrefs.edit()
+                            .putBoolean("contact_setup_done_$currentUserId", true)
+                            .apply()
+                        showFindFriendsPrompt = false
+                    }
+                )
+            }
         }
         }
     }

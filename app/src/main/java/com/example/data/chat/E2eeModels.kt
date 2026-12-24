@@ -323,6 +323,7 @@ data class DirectoryUser(
     val userId: String,
     val displayName: String,
     val photoUrl: String = "",
+    val phoneHash: String = "",
     val online: Boolean = false,
     val lastSeenMs: Long = 0L,
     val hasKeyBundle: Boolean = false

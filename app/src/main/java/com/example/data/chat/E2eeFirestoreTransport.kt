@@ -137,7 +137,7 @@ class E2eeFirestoreTransport(
         runFirestoreOp(OperationType.LIST, "chatProfiles") {
             val q = queryText.trim().lowercase()
             val snap = if (q.isEmpty()) {
-                chatProfilesCol().limit(30).get().await()
+                chatProfilesCol().limit(60).get().await()
             } else {
                 chatProfilesCol()
                     .orderBy("searchKey")
@@ -152,6 +152,7 @@ class E2eeFirestoreTransport(
                 if (uid == currentUid) return@mapNotNull null
                 val name = doc.getString("displayName") ?: "Memory Keeper"
                 val photo = doc.getString("photoUrl").orEmpty()
+                val phoneHash = doc.getString("phoneHash").orEmpty()
                 val bundle = runCatching {
                     keyBundlesCol(uid).document("1").get().await()
                 }.getOrNull()
@@ -159,12 +160,53 @@ class E2eeFirestoreTransport(
                     userId = uid,
                     displayName = name,
                     photoUrl = photo,
+                    phoneHash = phoneHash,
                     online = bundle?.getBoolean("online") == true,
                     lastSeenMs = bundle?.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L,
                     hasKeyBundle = bundle?.exists() == true
                 )
             }
         }
+
+    suspend fun findDirectoryUsersByPhoneHashes(
+        hashes: Set<String>,
+        currentUid: String
+    ): Result<List<DirectoryUser>> = runFirestoreOp(OperationType.LIST, "chatProfiles") {
+        val validHashes = hashes
+            .map { it.trim().lowercase() }
+            .filter { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+            .distinct()
+        if (validHashes.isEmpty()) return@runFirestoreOp emptyList()
+
+        val matched = LinkedHashMap<String, DirectoryUser>()
+        // Firestore whereIn supports up to 30 items per query
+        validHashes.chunked(30).forEach { chunk ->
+            val snap = chatProfilesCol()
+                .whereIn("phoneHash", chunk)
+                .get()
+                .await()
+            snap.documents.forEach { doc ->
+                val uid = doc.getString("userId") ?: return@forEach
+                if (uid == currentUid || matched.containsKey(uid)) return@forEach
+                val name = doc.getString("displayName") ?: "Memory Keeper"
+                val photo = doc.getString("photoUrl").orEmpty()
+                val phoneHash = doc.getString("phoneHash").orEmpty()
+                val bundle = runCatching {
+                    keyBundlesCol(uid).document("1").get().await()
+                }.getOrNull()
+                matched[uid] = DirectoryUser(
+                    userId = uid,
+                    displayName = name,
+                    photoUrl = photo,
+                    phoneHash = phoneHash,
+                    online = bundle?.getBoolean("online") == true,
+                    lastSeenMs = bundle?.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L,
+                    hasKeyBundle = bundle?.exists() == true
+                )
+            }
+        }
+        matched.values.toList()
+    }
 
     suspend fun upsertDirectoryProfile(uid: String, displayName: String, photoUrl: String): Result<Unit> =
         runFirestoreOp(OperationType.WRITE, "chatProfiles/$uid") {
@@ -180,6 +222,25 @@ class E2eeFirestoreTransport(
                 SetOptions.merge()
             ).await()
         }
+
+    suspend fun updateDirectoryPhoneHash(
+        uid: String,
+        displayName: String,
+        photoUrl: String,
+        phoneHash: String
+    ): Result<Unit> = runFirestoreOp(OperationType.WRITE, "chatProfiles/$uid") {
+        val safeName = displayName.trim().take(60).ifBlank { "Memory Keeper" }
+        val cleanHash = phoneHash.trim().lowercase()
+        val payload = hashMapOf<String, Any>(
+            "userId" to uid,
+            "displayName" to safeName,
+            "searchKey" to safeName.lowercase(),
+            "photoUrl" to photoUrl.take(500),
+            "phoneHash" to cleanHash,
+            "updatedAt" to Timestamp.now()
+        )
+        chatProfilesCol().document(uid).set(payload, SetOptions.merge()).await()
+    }
 
     // --- E2EE Conversations (metadata only, zero plaintext) ---
 

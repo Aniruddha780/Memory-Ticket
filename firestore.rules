@@ -323,6 +323,7 @@ service cloud.firestore {
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
              data.searchKey is string && data.searchKey.size() >= 1 && data.searchKey.size() <= 60 &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('phoneHash' in data) || (data.phoneHash is string && (data.phoneHash.size() == 0 || (data.phoneHash.size() == 64 && data.phoneHash.matches('^[a-f0-9]{64}$'))))) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -360,7 +361,7 @@ service cloud.firestore {
                                isValidId(userId) &&
                                incoming().userId == request.auth.uid &&
                                incoming().keys().hasAll(['userId', 'displayName', 'searchKey', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['userId', 'displayName', 'searchKey', 'photoUrl', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['userId', 'displayName', 'searchKey', 'photoUrl', 'phoneHash', 'updatedAt']) &&
                                isValidChatProfile(incoming());
       allow delete: if isOwner(userId) && isValidId(userId);
     }

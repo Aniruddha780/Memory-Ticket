@@ -86,7 +86,10 @@ fun NewMessageComposeSheet(
     onShareInviteLink: (String) -> Unit,
     onInviteContact: (DeviceContactSuggestion) -> Unit,
     onJoinByLink: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onLoadContactMatches: suspend (Set<String>) -> List<DirectoryUser> = { emptyList() },
+    hasOwnPhoneHash: Boolean = true,
+    onOpenPhoneSetup: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -98,6 +101,7 @@ fun NewMessageComposeSheet(
     }
     var contactsDeniedOnce by remember { mutableStateOf(false) }
     var deviceContacts by remember { mutableStateOf<List<DeviceContactSuggestion>>(emptyList()) }
+    var phoneHashMatchedUsers by remember { mutableStateOf<List<DirectoryUser>>(emptyList()) }
     var isLoadingContacts by remember { mutableStateOf(false) }
 
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
@@ -110,7 +114,12 @@ fun NewMessageComposeSheet(
     LaunchedEffect(hasContactsPermission) {
         if (hasContactsPermission) {
             isLoadingContacts = true
-            deviceContacts = DeviceContactsHelper.loadSuggestedContacts(context, limit = 60)
+            val loaded = DeviceContactsHelper.loadSuggestedContacts(context, limit = 120)
+            deviceContacts = loaded
+            val hashes = loaded.mapNotNull { it.phoneHash.takeIf(String::isNotBlank) }.toSet()
+            if (hashes.isNotEmpty()) {
+                phoneHashMatchedUsers = onLoadContactMatches(hashes)
+            }
             isLoadingContacts = false
         }
     }
@@ -124,8 +133,25 @@ fun NewMessageComposeSheet(
         }
     }
 
-    val directoryByLowerName = remember(directoryUsers) {
-        directoryUsers.associateBy { it.displayName.trim().lowercase() }
+    val directoryByPhoneHash = remember(directoryUsers, phoneHashMatchedUsers) {
+        (directoryUsers + phoneHashMatchedUsers)
+            .filter { it.phoneHash.isNotBlank() }
+            .associateBy { it.phoneHash }
+    }
+    val directoryByLowerName = remember(directoryUsers, phoneHashMatchedUsers) {
+        (directoryUsers + phoneHashMatchedUsers)
+            .associateBy { it.displayName.trim().lowercase() }
+    }
+    val matchedContactsOnApp = remember(filteredContacts, directoryByPhoneHash, directoryByLowerName) {
+        filteredContacts.mapNotNull { contact ->
+            val match = (if (contact.phoneHash.isNotBlank()) directoryByPhoneHash[contact.phoneHash] else null)
+                ?: directoryByLowerName[contact.displayName.trim().lowercase()]
+            match?.let { contact to it }
+        }
+    }
+    val unmatchedContacts = remember(filteredContacts, matchedContactsOnApp) {
+        val matchedIds = matchedContactsOnApp.map { it.first.id }.toSet()
+        filteredContacts.filter { it.id !in matchedIds }
     }
 
     ModalBottomSheet(
@@ -496,6 +522,28 @@ fun NewMessageComposeSheet(
                     }
                 }
 
+                if (!hasOwnPhoneHash) {
+                    item {
+                        OutlinedButton(
+                            onClick = onOpenPhoneSetup,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("compose_add_phone_button")
+                        ) {
+                            Text(
+                                text = "Add your phone number so friends can find you",
+                                color = ChatPalette.PrimaryBrown,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
                 if (!hasContactsPermission) {
                     item {
                         Surface(
@@ -510,9 +558,9 @@ fun NewMessageComposeSheet(
                             ) {
                                 Text(
                                     text = if (contactsDeniedOnce) {
-                                        "Contacts access was denied. Allow Contacts to see friend suggestions — your contacts stay strictly on your device."
+                                        "Contacts access was denied. Allow Contacts to see friends who already use Ticket Memories — contacts are hashed privately on your phone."
                                     } else {
-                                        "Allow access to your contacts to suggest friends to message or invite. Your contacts never leave your phone."
+                                        "Allow access to your contacts to find friends who already have Ticket Memories and message them directly."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ChatPalette.SecondaryBrown
@@ -563,43 +611,55 @@ fun NewMessageComposeSheet(
                         )
                     }
                 } else {
-                    items(filteredContacts, key = { "contact_${it.id}" }) { contact ->
-                        val matchedUser = directoryByLowerName[contact.displayName.trim().lowercase()]
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = ChatPalette.CardCream,
-                            border = BorderStroke(1.dp, ChatPalette.SoftDivider),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("compose_contact_${contact.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    if (matchedContactsOnApp.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "ON TICKET MEMORIES (${matchedContactsOnApp.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = ChatPalette.VerifiedSage,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        items(matchedContactsOnApp, key = { "match_${it.first.id}" }) { (contact, matchedUser) ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = ChatPalette.CardSoft,
+                                border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onSelectPerson(matchedUser) }
+                                    .testTag("compose_matched_contact_${matchedUser.userId}")
                             ) {
-                                ChatAvatar(
-                                    name = contact.displayName,
-                                    photoUrl = contact.photoUri,
-                                    sizeDp = 42
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = contact.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = ChatPalette.PrimaryBrown,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ChatAvatar(
+                                        name = matchedUser.displayName,
+                                        photoUrl = matchedUser.photoUrl.ifBlank { contact.photoUri },
+                                        sizeDp = 42
                                     )
-                                    Text(
-                                        text = if (matchedUser != null) "On Ticket Memories" else contact.phoneNumber,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (matchedUser != null) ChatPalette.VerifiedSage else ChatPalette.MutedBrown,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (matchedUser != null) {
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = contact.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ChatPalette.PrimaryBrown,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${matchedUser.displayName} · In your contacts",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ChatPalette.VerifiedSage,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Button(
                                         onClick = { onSelectPerson(matchedUser) },
                                         shape = RoundedCornerShape(50),
@@ -612,7 +672,58 @@ fun NewMessageComposeSheet(
                                     ) {
                                         Text("Message", fontSize = 12.sp)
                                     }
-                                } else {
+                                }
+                            }
+                        }
+                    }
+
+                    if (unmatchedContacts.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "INVITE FROM CONTACTS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = ChatPalette.MutedBrown,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        items(unmatchedContacts, key = { "contact_${it.id}" }) { contact ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = ChatPalette.CardCream,
+                                border = BorderStroke(1.dp, ChatPalette.SoftDivider),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("compose_contact_${contact.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ChatAvatar(
+                                        name = contact.displayName,
+                                        photoUrl = contact.photoUri,
+                                        sizeDp = 42
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = contact.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ChatPalette.PrimaryBrown,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = contact.phoneNumber,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ChatPalette.MutedBrown,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     OutlinedButton(
                                         onClick = { onInviteContact(contact) },
                                         shape = RoundedCornerShape(50),
