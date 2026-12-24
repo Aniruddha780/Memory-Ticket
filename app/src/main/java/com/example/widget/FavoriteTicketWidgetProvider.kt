@@ -82,6 +82,8 @@ class FavoriteTicketWidgetProvider : AppWidgetProvider() {
     companion object {
         const val EXTRA_OPEN_TICKET_ID = "com.example.extra.OPEN_TICKET_ID"
         const val EXTRA_PLAY_VOICE = "com.example.extra.PLAY_VOICE"
+        const val EXTRA_WIDGET_ACTION = "com.example.extra.WIDGET_ACTION"
+        const val ACTION_CAMERA = "camera"
         const val ACTION_CYCLE_TICKET = "com.example.action.CYCLE_TICKET"
 
         private const val PREFS_NAME = "ticket_widget_prefs"
@@ -180,7 +182,7 @@ class FavoriteTicketWidgetProvider : AppWidgetProvider() {
                 val camIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     data = Uri.parse("ticketmemories://widget/fav_camera/$widgetId")
-                    putExtra(QuickActionsWidgetProvider.EXTRA_WIDGET_ACTION, QuickActionsWidgetProvider.ACTION_CAMERA)
+                    putExtra(EXTRA_WIDGET_ACTION, ACTION_CAMERA)
                 }
                 val camPending = PendingIntent.getActivity(
                     context,

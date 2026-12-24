@@ -163,10 +163,7 @@ import com.example.ui.components.TicketDeleteAnimationOverlay
 import com.example.ui.screens.TicketWrappedDialog
 import com.example.ui.security.MemoriesLockHelper
 import com.example.ui.theme.TicketMemoriesTheme
-import com.example.widget.CountdownWidgetUpdater
-import com.example.widget.OnThisDayWidgetUpdater
-import com.example.widget.QuickActionsWidgetProvider
-import com.example.widget.QuickActionsWidgetUpdater
+import com.example.widget.FavoriteTicketWidgetProvider
 import com.example.widget.TicketWidgetUpdater
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -250,9 +247,6 @@ fun TicketMemoriesApp(
                     metadataExtractor = PhotoMetadataExtractor(app),
                     onWidgetRefresh = {
                         TicketWidgetUpdater.refreshAll(app)
-                        QuickActionsWidgetUpdater.refreshAll(app)
-                        OnThisDayWidgetUpdater.refreshAll(app)
-                        CountdownWidgetUpdater.refreshAll(app)
                     }
                 )
             }
@@ -696,35 +690,14 @@ fun TicketMemoriesApp(
         }
     }
 
-    // Handle Quick Actions Home Screen widget taps
+    // Handle main Home Screen widget shortcut taps
     LaunchedEffect(pendingWidgetAction, hasAcceptedTerms) {
         val action = pendingWidgetAction ?: return@LaunchedEffect
         if (!hasAcceptedTerms) return@LaunchedEffect
         onClearPendingWidgetAction()
-        when (action) {
-            QuickActionsWidgetProvider.ACTION_CAMERA -> {
-                delay(180L)
-                launchDeviceCamera(editorSlot = null)
-            }
-            QuickActionsWidgetProvider.ACTION_UPLOAD -> {
-                delay(180L)
-                galleryPicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-            }
-            QuickActionsWidgetProvider.ACTION_MEMORIES -> {
-                navController.navigate(TicketRoutes.MEMORIES) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                }
-            }
-            QuickActionsWidgetProvider.ACTION_SCAN -> {
-                autoStartScanner = true
-                navController.navigate(TicketRoutes.MEMORIES) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                }
-            }
+        if (action == FavoriteTicketWidgetProvider.ACTION_CAMERA) {
+            delay(180L)
+            launchDeviceCamera(editorSlot = null)
         }
     }
 

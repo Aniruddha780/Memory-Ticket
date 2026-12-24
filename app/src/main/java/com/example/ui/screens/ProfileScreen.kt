@@ -81,9 +81,6 @@ import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.RecycleBinDialog
 import com.example.notifications.AnniversaryReminderManager
 import com.example.ui.security.MemoriesLockHelper
-import com.example.widget.CountdownWidgetUpdater
-import com.example.widget.OnThisDayWidgetUpdater
-import com.example.widget.QuickActionsWidgetUpdater
 import com.example.widget.TicketWidgetUpdater
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -480,9 +477,9 @@ fun ProfileScreen(
                 }
             }
 
-            // Home Screen Widgets Card
+            // Home Screen Widget Card
             item {
-                SettingsGroupCard(title = "Home Screen Widgets") {
+                SettingsGroupCard(title = "Home Screen Widget") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -517,150 +514,6 @@ fun ProfileScreen(
                                     }
                                 }
                                 .testTag("profile_add_widget_button"),
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = "Add",
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                            )
-                        }
-                    }
-
-                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Widgets,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Quick Icon Strip Widget", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Perforated vintage strip with Camera, Upload, Memories & Scan icons.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    val pinned = QuickActionsWidgetUpdater.requestPin(context)
-                                    if (pinned) {
-                                        onShowMessage("Widget Ready | Confirm on your home screen to place the icon strip.")
-                                    } else {
-                                        onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick Quick Actions.")
-                                    }
-                                }
-                                .testTag("profile_add_quick_actions_widget_button"),
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = "Add",
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                            )
-                        }
-                    }
-
-                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Widgets,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("On This Day Widget", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Vintage throwback ticket with shuffle button for daily memories.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    val pinned = OnThisDayWidgetUpdater.requestPin(context)
-                                    if (pinned) {
-                                        onShowMessage("Widget Ready | Confirm on your home screen to add On This Day.")
-                                    } else {
-                                        onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick On This Day.")
-                                    }
-                                }
-                                .testTag("profile_add_otd_widget_button"),
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = "Add",
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                            )
-                        }
-                    }
-
-                    DashedLineHorizontal(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Widgets,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Event Countdown Widget", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Live D-DAY kraft stub counting down to your next upcoming ticket.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    val pinned = CountdownWidgetUpdater.requestPin(context)
-                                    if (pinned) {
-                                        onShowMessage("Widget Ready | Confirm on your home screen to add Event Countdown.")
-                                    } else {
-                                        onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick Event Countdown.")
-                                    }
-                                }
-                                .testTag("profile_add_countdown_widget_button"),
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary

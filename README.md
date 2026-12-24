@@ -414,6 +414,8 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Added `singleTop` launch mode so opening an invite link while the app is already running jumps right to the chat invite prompt.
   - Made the **Paste a friend's link to chat** box always visible in both **Invite your friends** and **New message** with a one-tap **Paste** clipboard button and a **Chat** button.
   - Improved link parsing so pasted links work with or without `https://`, inside full shared messages, or as bare invite codes, and ensured each signed-in user's personal invite link is registered right on sign-in.
+- **Home Screen Widget Cleanup**
+  - Removed the secondary home-screen widgets (**Quick Actions**, **On This Day**, and **Event Countdown**) and their unused assets and **Profile** entries, keeping only the app's main **Favorite Ticket** widget.
 
 
 ---

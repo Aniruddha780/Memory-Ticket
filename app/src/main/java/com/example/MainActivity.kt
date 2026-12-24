@@ -22,7 +22,6 @@ import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.performSignOut
 import com.example.ui.auth.showCompactGooglePopup
 import com.example.widget.FavoriteTicketWidgetProvider
-import com.example.widget.QuickActionsWidgetProvider
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -88,10 +87,10 @@ class MainActivity : FragmentActivity() {
             pendingPlayVoice.value = true
             intent.removeExtra(FavoriteTicketWidgetProvider.EXTRA_PLAY_VOICE)
         }
-        val action = intent?.getStringExtra(QuickActionsWidgetProvider.EXTRA_WIDGET_ACTION)
+        val action = intent?.getStringExtra(FavoriteTicketWidgetProvider.EXTRA_WIDGET_ACTION)
         if (!action.isNullOrBlank()) {
             pendingWidgetAction.value = action
-            intent.removeExtra(QuickActionsWidgetProvider.EXTRA_WIDGET_ACTION)
+            intent.removeExtra(FavoriteTicketWidgetProvider.EXTRA_WIDGET_ACTION)
         }
         val uri = intent?.data
         if (uri != null && intent.action == Intent.ACTION_VIEW) {
