@@ -198,7 +198,6 @@ internal fun EmailAddressPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("email_address_page")
     ) {
         SubPageTopBar(
@@ -441,7 +440,6 @@ internal fun PasswordPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("password_page")
     ) {
         // Top bar: < | centered "Password" | right pill "Done"
@@ -610,16 +608,11 @@ internal fun PasswordPage(
                 )
             }
 
-            PasswordRequirementsChecklist(
-                status = requirementStatus,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
             Text(
                 text = if (hasExistingPin) {
-                    "Enter a new app password to update your app lock, then tap Done."
+                    "Enter a new app password, then tap Done."
                 } else {
-                    "Create an app password to protect your saved Memories tab, then tap Done."
+                    "Create an app password, then tap Done."
                 },
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -671,7 +664,6 @@ internal fun PhoneNumberPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("phone_number_page")
     ) {
         SubPageTopBar(
@@ -1119,7 +1111,6 @@ internal fun DeactivateAccountFullPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("deactivate_account_full_page")
     ) {
         Box(

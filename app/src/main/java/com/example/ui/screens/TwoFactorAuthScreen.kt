@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -270,7 +273,8 @@ internal fun TwoFactorAuthScreen(
 
     BackHandler(onBack = onBack)
 
-    val anyMethodEnabled = (emailEnabled && !effectiveEmail.isNullOrBlank()) ||
+    val isEmailActive = emailEnabled && !effectiveEmail.isNullOrBlank()
+    val anyMethodEnabled = isEmailActive ||
         (phoneEnabled && !effectivePhone.isNullOrBlank()) ||
         passkeys.isNotEmpty() ||
         totpEnabled
@@ -278,7 +282,6 @@ internal fun TwoFactorAuthScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("two_factor_auth_screen")
     ) {
         SecurityTopBar(
@@ -293,7 +296,11 @@ internal fun TwoFactorAuthScreen(
         ) {
             item {
                 Text(
-                    text = "Choose how you want to verify your account and receive security notifications. You can turn on more than one option.",
+                    text = if (isEmailActive) {
+                        "Choose how you want to verify your account and receive security notifications."
+                    } else {
+                        "Turn on Email verification first to unlock the rest of your two-factor authentication options."
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 14.5.sp,
                         lineHeight = 20.sp
@@ -306,57 +313,53 @@ internal fun TwoFactorAuthScreen(
             item {
                 TwoFactorMethodRow(
                     title = "Email",
-                    subtitle = when {
-                        emailEnabled && !effectiveEmail.isNullOrBlank() -> "On · $effectiveEmail"
-                        !effectiveEmail.isNullOrBlank() -> "Off · $effectiveEmail"
-                        else -> "Add an email for codes & alerts"
-                    },
-                    isActive = emailEnabled && !effectiveEmail.isNullOrBlank(),
+                    subtitle = effectiveEmail?.takeIf { it.isNotBlank() }
+                        ?: "Add an email for codes & alerts",
+                    isActive = isEmailActive,
                     testTag = "tfa_email_row",
                     onClick = { subPage = TwoFactorSubPage.EMAIL }
                 )
             }
 
-            item {
-                TwoFactorMethodRow(
-                    title = "Phone number",
-                    subtitle = when {
-                        phoneEnabled && !effectivePhone.isNullOrBlank() -> "On · $effectivePhone"
-                        !effectivePhone.isNullOrBlank() -> "Off · $effectivePhone"
-                        else -> "Add a number for SMS codes & alerts"
-                    },
-                    isActive = phoneEnabled && !effectivePhone.isNullOrBlank(),
-                    testTag = "tfa_phone_row",
-                    onClick = { subPage = TwoFactorSubPage.PHONE }
-                )
-            }
+            if (isEmailActive) {
+                item {
+                    TwoFactorMethodRow(
+                        title = "Phone number",
+                        subtitle = effectivePhone?.takeIf { it.isNotBlank() }
+                            ?: "Add a number for SMS codes & alerts",
+                        isActive = phoneEnabled && !effectivePhone.isNullOrBlank(),
+                        testTag = "tfa_phone_row",
+                        onClick = { subPage = TwoFactorSubPage.PHONE }
+                    )
+                }
 
-            item {
-                TwoFactorMethodRow(
-                    title = "Passkey",
-                    subtitle = when (passkeys.size) {
-                        0 -> "Use fingerprint, face, or screen lock"
-                        1 -> "1 passkey added"
-                        else -> "${passkeys.size} passkeys added"
-                    },
-                    isActive = passkeys.isNotEmpty(),
-                    testTag = "tfa_passkey_row",
-                    onClick = { subPage = TwoFactorSubPage.PASSKEY }
-                )
-            }
+                item {
+                    TwoFactorMethodRow(
+                        title = "Passkey",
+                        subtitle = when (passkeys.size) {
+                            0 -> "Use fingerprint, face, or screen lock"
+                            1 -> "1 passkey added"
+                            else -> "${passkeys.size} passkeys added"
+                        },
+                        isActive = passkeys.isNotEmpty(),
+                        testTag = "tfa_passkey_row",
+                        onClick = { subPage = TwoFactorSubPage.PASSKEY }
+                    )
+                }
 
-            item {
-                TwoFactorMethodRow(
-                    title = "Google Authenticator",
-                    subtitle = if (totpEnabled) {
-                        "Active · 6-digit app codes"
-                    } else {
-                        "Set up step by step with QR code or key"
-                    },
-                    isActive = totpEnabled,
-                    testTag = "tfa_google_auth_row",
-                    onClick = { subPage = TwoFactorSubPage.GOOGLE_AUTH }
-                )
+                item {
+                    TwoFactorMethodRow(
+                        title = "Google Authenticator",
+                        subtitle = if (totpEnabled) {
+                            "6-digit app codes"
+                        } else {
+                            "Set up step by step with QR code or key"
+                        },
+                        isActive = totpEnabled,
+                        testTag = "tfa_google_auth_row",
+                        onClick = { subPage = TwoFactorSubPage.GOOGLE_AUTH }
+                    )
+                }
             }
 
             if (anyMethodEnabled) {
@@ -446,12 +449,39 @@ private fun TwoFactorMethodRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                color = if (isActive) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(10.dp))
+        if (isActive) {
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFFDDEDE5)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(Color(0xFF1E6B47), CircleShape)
+                    )
+                    Text(
+                        text = "Active",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = Color(0xFF1E6B47)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
@@ -477,7 +507,6 @@ private fun TwoFactorEmailSubPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("tfa_email_page")
     ) {
         SecurityTopBar(
@@ -646,7 +675,6 @@ private fun TwoFactorPhoneSubPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("tfa_phone_page")
     ) {
         SecurityTopBar(
@@ -840,7 +868,6 @@ private fun TwoFactorPasskeySubPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("tfa_passkey_page")
     ) {
         SecurityTopBar(

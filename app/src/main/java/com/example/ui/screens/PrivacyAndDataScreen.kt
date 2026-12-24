@@ -194,7 +194,6 @@ internal fun PrivacyAndDataScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("privacy_and_data_screen")
     ) {
         // Minimal top bar: < on left, centered "Privacy and data"
@@ -578,7 +577,6 @@ internal fun DeleteAccountFullPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("delete_account_full_page")
     ) {
         // Top-left X close icon

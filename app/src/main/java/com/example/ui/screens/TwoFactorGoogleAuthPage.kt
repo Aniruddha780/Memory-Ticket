@@ -116,7 +116,6 @@ internal fun TwoFactorGoogleAuthPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("tfa_google_auth_page")
     ) {
         SecurityTopBar(

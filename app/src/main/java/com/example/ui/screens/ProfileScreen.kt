@@ -57,6 +57,7 @@ import com.example.notifications.AnniversaryReminderManager
 import com.example.ui.TicketSyncState
 import com.example.ui.components.ArchivedTicketsDialog
 import com.example.ui.components.ModernBackIcon
+import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.UniformOutlinedTextField
 import com.example.ui.components.RecycleBinDialog
 import com.example.ui.security.MemoriesLockHelper
@@ -135,12 +136,22 @@ fun ProfileScreen(
     var pinError by remember { mutableStateOf<String?>(null) }
     var draftName by remember(preferences.displayName) { mutableStateOf(preferences.displayName) }
 
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        PaperGrainOverlay(
+            modifier = Modifier.fillMaxSize(),
+            dotColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.06f)
+        )
+
     activeLegalDoc?.let { doc ->
         LegalDocumentPage(
             document = doc,
             onBack = { activeLegalDoc = null }
         )
-        return
+        return@Box
     }
 
     if (showSecurityPage) {
@@ -166,29 +177,7 @@ fun ProfileScreen(
             onShowMessage = onShowMessage,
             onBack = { showSecurityPage = false }
         )
-        if (showPinDialog) {
-            AppPasswordDialog(
-                hasExistingPassword = preferences.hasMemoriesPin,
-                passwordInput = pinInput,
-                confirmInput = pinConfirm,
-                errorText = pinError,
-                onPasswordChange = { v ->
-                    pinInput = v.take(128)
-                    pinError = null
-                },
-                onConfirmChange = { v ->
-                    pinConfirm = v.take(128)
-                    pinError = null
-                },
-                onErrorChange = { pinError = it },
-                onSave = {
-                    onSetMemoriesPin(pinInput)
-                    showPinDialog = false
-                },
-                onDismiss = { showPinDialog = false }
-            )
-        }
-        return
+        return@Box
     }
 
     if (showPrivacyDataPage) {
@@ -215,7 +204,7 @@ fun ProfileScreen(
             onShowMessage = onShowMessage,
             onBack = { showPrivacyDataPage = false }
         )
-        return
+        return@Box
     }
 
     if (showPersonalInfoPage) {
@@ -223,7 +212,7 @@ fun ProfileScreen(
             onShowMessage = onShowMessage,
             onBack = { showPersonalInfoPage = false }
         )
-        return
+        return@Box
     }
 
     if (showAccountManagementPage) {
@@ -252,13 +241,12 @@ fun ProfileScreen(
             onShowMessage = onShowMessage,
             onBack = { showAccountManagementPage = false }
         )
-        return
+        return@Box
     }
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
     ) {
         // Minimal top header: centered "Your account" (no back chevron on main profile tab)
         Box(
@@ -607,6 +595,7 @@ fun ProfileScreen(
             onDismiss = { showRecycleBin = false }
         )
     }
+    }
 }
 
 @Composable
@@ -741,10 +730,6 @@ private fun AppPasswordDialog(
                         modifier = Modifier.testTag("profile_password_error_text")
                     )
                 }
-                PasswordRequirementsChecklist(
-                    status = status,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
             }
         },
         confirmButton = {

@@ -134,7 +134,6 @@ internal fun SecurityScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("security_screen")
     ) {
         SecurityTopBar(
@@ -156,7 +155,7 @@ internal fun SecurityScreen(
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     onLinkClick = {
                         learnMoreTopic = "Account Security" to
-                            "Protect your Ticket Memories account by reviewing connected devices logged into your account, enabling two-factor verification, and locking your saved Memories tab with an app password or biometrics."
+                            "Protect your Ticket Memories account by reviewing connected devices logged into your account and enabling two-factor verification."
                     }
                 )
             }
@@ -287,121 +286,6 @@ internal fun SecurityScreen(
                 }
             }
 
-            // Keep existing Memories tab PIN/Biometric lock neatly accessible below
-            item {
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    text = "Memories vault lock",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Lock Memories tab",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = if (preferences.hasMemoriesPin) {
-                                "Require password${if (preferences.memoriesUseBiometrics && biometricsSupported) " or biometrics" else ""} to open saved tickets."
-                            } else {
-                                "Set an app password to protect your saved tickets."
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = preferences.memoriesLockEnabled && preferences.hasMemoriesPin,
-                        onCheckedChange = { checked ->
-                            if (checked && !preferences.hasMemoriesPin) {
-                                onRequestSetPin()
-                            } else {
-                                onUpdateMemoriesLockEnabled(checked)
-                            }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier.testTag("profile_memories_lock_switch")
-                    )
-                }
-            }
-
-            if (biometricsSupported && preferences.hasMemoriesPin) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Fingerprint / Face unlock",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = "Use device biometrics before falling back to password.",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = preferences.memoriesUseBiometrics,
-                            onCheckedChange = onUpdateMemoriesUseBiometrics,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-                    }
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(
-                        onClick = onRequestSetPin,
-                        modifier = Modifier.testTag("profile_set_pin_button")
-                    ) {
-                        Text(if (preferences.hasMemoriesPin) "Change password" else "Set password")
-                    }
-                    if (preferences.hasMemoriesPin) {
-                        TextButton(onClick = onClearMemoriesLock) {
-                            Text("Remove lock", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -486,7 +370,6 @@ private fun ConnectedDevicesPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("connected_devices_screen")
     ) {
         SecurityTopBar(

@@ -273,7 +273,6 @@ internal fun PersonalInformationScreen(
             Column(
                 modifier = modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
                     .testTag("personal_information_screen")
             ) {
                 PersonalInfoTopBar(
@@ -418,7 +417,6 @@ private fun DateOfBirthPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("date_of_birth_screen")
     ) {
         PersonalInfoTopBar(
@@ -556,7 +554,6 @@ private fun GenderPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("gender_screen")
     ) {
         PersonalInfoTopBar(
@@ -685,7 +682,6 @@ private fun CountryRegionPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("country_region_screen")
     ) {
         PersonalInfoTopBar(

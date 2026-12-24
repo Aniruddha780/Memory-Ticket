@@ -193,7 +193,6 @@ internal fun AccountManagementScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("account_management_screen")
     ) {
         // Minimal top header: < on left, centered "Account management"

@@ -380,7 +380,7 @@ fun TicketMemoriesApp(
             selectedMemoryIds = emptySet()
         }
     }
-    val isMemoriesLockActive = preferences.memoriesLockEnabled && preferences.hasMemoriesPin
+    val isMemoriesLockActive = false
     var isMemoriesUnlocked by rememberSaveable { mutableStateOf(false) }
     val unlockExpiresAtMs by TicketCodeUnlockManager.unlockExpiresAtMs.collectAsStateWithLifecycle()
     var areTicketCodesUnlocked by remember { mutableStateOf(false) }

@@ -458,6 +458,13 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
 - **Post-Creation Navigation & Profile Grouping**
   - After successfully saving a brand-new ticket, pressing the top-left `<` button or system Back on its preview now takes you directly to **Home** instead of returning to the editor (existing tickets opened from Memories or elsewhere still go back to the previous page).
   - Separated **Archived tickets** and **Recycle bin** into their own **Archive & bin** group on the **Profile (`Your account`)** screen alongside **Settings**, **Login**, and **Support**.
+- **Minimal Two-Factor UI & Email-First Flow**
+  - On the **Two-factor authentication** screen, **Phone number**, **Passkey**, and **Google Authenticator** now unlock and appear once **Email** verification is turned on.
+  - Replaced `"On · "` / `"Off · "` text prefixes with clean subtitles (just your email, phone, or setup status) paired with a minimal soft-green dot **`Active`** pill.
+- **Dotted Profile Pages, Cleaner Password Errors & Memories Lock Removal**
+  - Applied the subtle Wrapped-style dotted paper pattern (`PaperGrainOverlay`) across the **Profile (`Your account`)** screen and all of its sub-pages (**Account management**, **Personal information**, **Privacy and data**, **Security**, **Two-factor authentication**, **Google Authenticator**, **Connected devices**, **Email**, **Password**, **Phone number**, **Deactivate**, and **Delete account**).
+  - Removed the always-visible password requirements checklist from the **Password** page and dialog; criteria now appear cleanly in the error message (*"Password must include …"*) only when the submitted password does not meet them.
+  - Removed the **Memories vault lock** section from **Security** and disabled lock gating on the **Memories** tab so saved tickets open directly.
 
 
 ---
