@@ -83,15 +83,11 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           else
             git fetch --tags --force 2>/dev/null || true
-            LAST_PATCH=$(git tag -l 'v1.0.*' \
-              | sed -n 's/^v1\.0\.\([0-9][0-9]*\)$/\1/p' \
-              | sort -n \
-              | tail -n 1)
-            if [ -z "$LAST_PATCH" ] || [ "$LAST_PATCH" -lt 10 ]; then
-              NEXT_PATCH=11
-            else
-              NEXT_PATCH=$((LAST_PATCH + 1))
-            fi
+            EXISTING_TAGS="$(git tag -l 'v1.0.*')"
+            NEXT_PATCH=11
+            while printf '%s\n' "$EXISTING_TAGS" | grep -qx "v1.0.${NEXT_PATCH}"; do
+              NEXT_PATCH=$((NEXT_PATCH + 1))
+            done
             TAG="v1.0.${NEXT_PATCH}"
           fi
           SHORT_SHA="$(git rev-parse --short HEAD)"

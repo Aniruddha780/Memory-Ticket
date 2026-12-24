@@ -396,7 +396,7 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
 
 ### `v1.0.11` — Messages Cleanup, People Chat & Working Invite Links
 - **Release Tag Automation**
-  - Updated `.github/workflows/release-apk.yml` so automatic GitHub Releases continue sequentially from **`v1.0.11`** (following `v1.0.1`–`v1.0.10`), using the highest existing `v1.0.*` tag rather than the workflow run number.
+  - Updated `.github/workflows/release-apk.yml` so automatic GitHub Releases pick the first unused `v1.0.*` tag starting at **`v1.0.11`** (continuing after `v1.0.1`–`v1.0.10`), rather than using the workflow run number or jumping past stray higher tags.
 - **Cleaner Messages Header & Menu**
   - Replaced `"Letters & Chat"` with a clean **`Messages`** header and removed the `"Reconnected · syncing…"` status subtitle beneath it.
   - Removed **`New encrypted group`** and **`Encryption keys & backup`** from the 3-dots overflow menu (keeping **`Blocked users`**).
