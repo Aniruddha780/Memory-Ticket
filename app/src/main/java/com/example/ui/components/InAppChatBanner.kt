@@ -55,7 +55,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Instagram / WhatsApp-style floating in-app message banner.
- * Shows the sender's circular profile picture, sender name, decrypted message text,
+ * Displays the sender's circular profile picture, sender name, locally decrypted message text,
  * AND an inline writing bar + Send button so users can reply immediately without
  * leaving the screen they are on.
  */

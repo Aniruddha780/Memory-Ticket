@@ -27,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Share
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.chat.E2eeChatEngine
+import com.example.data.chat.SharedTicketSnapshot
 import com.example.data.local.LocalConversationEntity
 import kotlinx.coroutines.launch
 
@@ -389,10 +392,13 @@ fun ShareDestinationChoiceDialog(
     onShareToOtherApps: () -> Unit,
     onDismiss: () -> Unit,
     shareText: String = "",
+    ticketSnapshot: SharedTicketSnapshot? = null,
     e2eeEngine: E2eeChatEngine? = null,
     currentUserId: String? = null,
     onSignInWithGoogle: () -> Unit = {},
     onSentToConversation: (LocalConversationEntity) -> Unit = {},
+    onDownload: (() -> Unit)? = null,
+    onInviteFriend: (() -> Unit)? = null,
     onShowToast: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -446,8 +452,8 @@ fun ShareDestinationChoiceDialog(
 
             Spacer(Modifier.height(14.dp))
 
-            // People from invited/chat list FIRST
-            if (e2eeEngine != null && currentUserId != null && conversations.isNotEmpty() && shareText.isNotBlank()) {
+            // SECTION 1 (FIRST): People in your invited/chat list — Instagram-style circular avatars
+            if (e2eeEngine != null && currentUserId != null) {
                 Text(
                     text = "SEND TO PEOPLE",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -458,99 +464,161 @@ fun ShareDestinationChoiceDialog(
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 Spacer(Modifier.height(10.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("share_people_row")
-                ) {
-                    items(conversations, key = { it.id }) { convo ->
-                        val isSelected = convo.id in selectedIds
-                        ShareContactAvatarItem(
-                            conversation = convo,
-                            isSelected = isSelected,
-                            onClick = {
-                                selectedIds = if (isSelected) selectedIds - convo.id else selectedIds + convo.id
-                            }
-                        )
-                    }
-                }
-                if (selectedIds.isNotEmpty()) {
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        enabled = !isSending,
-                        onClick = {
-                            val targets = conversations.filter { it.id in selectedIds }
-                            if (targets.isEmpty()) return@Button
-                            isSending = true
-                            scope.launch {
-                                var firstSuccess: LocalConversationEntity? = null
-                                targets.forEach { target ->
-                                    e2eeEngine.sendTextMessage(target.id, shareText)
-                                        .onSuccess { if (firstSuccess == null) firstSuccess = target }
-                                }
-                                isSending = false
-                                val sentConvo = firstSuccess
-                                if (sentConvo != null) {
-                                    onShowToast?.invoke(
-                                        if (targets.size == 1) "Sent to ${sentConvo.title}"
-                                        else "Sent to ${targets.size} chats"
-                                    )
-                                    onDismiss()
-                                    onSentToConversation(sentConvo)
-                                } else {
-                                    onShowToast?.invoke("Could not send right now.")
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ChatPalette.PrimaryBrown,
-                            contentColor = ChatPalette.Background
-                        ),
+                if (conversations.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ChatPalette.CardCream,
+                        border = BorderStroke(1.dp, ChatPalette.SoftDivider),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                            .height(48.dp)
-                            .testTag("share_send_selected_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                isSending -> "Encrypting & sending…"
-                                selectedIds.size == 1 -> "Send"
-                                else -> "Send to ${selectedIds.size}"
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Invite friends to chat and they'll appear right here for one-tap sharing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ChatPalette.SecondaryBrown,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (onInviteFriend != null) {
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onInviteFriend()
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ChatPalette.PrimaryBrown,
+                                        contentColor = ChatPalette.Background
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("share_invite_friend_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Link,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Invite")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("share_people_row")
+                    ) {
+                        items(conversations, key = { it.id }) { convo ->
+                            val isSelected = convo.id in selectedIds
+                            ShareContactAvatarItem(
+                                conversation = convo,
+                                isSelected = isSelected,
+                                onClick = {
+                                    selectedIds = if (isSelected) selectedIds - convo.id else selectedIds + convo.id
+                                }
+                            )
+                        }
+                    }
+                    if (selectedIds.isNotEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            enabled = !isSending,
+                            onClick = {
+                                val targets = conversations.filter { it.id in selectedIds }
+                                if (targets.isEmpty()) return@Button
+                                isSending = true
+                                scope.launch {
+                                    var firstSuccess: LocalConversationEntity? = null
+                                    targets.forEach { target ->
+                                        val res = if (ticketSnapshot != null) {
+                                            e2eeEngine.sendTicketMessage(target.id, ticketSnapshot)
+                                        } else {
+                                            e2eeEngine.sendTextMessage(target.id, shareText)
+                                        }
+                                        res.onSuccess { if (firstSuccess == null) firstSuccess = target }
+                                    }
+                                    isSending = false
+                                    val sentConvo = firstSuccess
+                                    if (sentConvo != null) {
+                                        onShowToast?.invoke(
+                                            if (targets.size == 1) "Sent to ${sentConvo.title}"
+                                            else "Sent to ${targets.size} chats"
+                                        )
+                                        onDismiss()
+                                        onSentToConversation(sentConvo)
+                                    } else {
+                                        onShowToast?.invoke("Could not send right now.")
+                                    }
+                                }
                             },
-                            fontWeight = FontWeight.SemiBold
-                        )
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ChatPalette.PrimaryBrown,
+                                contentColor = ChatPalette.Background
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .height(48.dp)
+                                .testTag("share_send_selected_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    isSending -> "Encrypting & sending…"
+                                    selectedIds.size == 1 -> "Send"
+                                    else -> "Send to ${selectedIds.size}"
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             } else {
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onSendInChat()
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ChatPalette.PrimaryBrown,
-                        contentColor = ChatPalette.Background
-                    ),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ChatPalette.CardCream,
+                    border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .height(48.dp)
-                        .testTag("share_choice_in_chat_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Send in Encrypted Chat")
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Sign in to see your invited friends and share right inside chat.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ChatPalette.SecondaryBrown,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onSignInWithGoogle,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ChatPalette.PrimaryBrown,
+                                contentColor = ChatPalette.Background
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("share_signin_button")
+                        ) {
+                            Text("Sign in")
+                        }
+                    }
                 }
             }
 
@@ -558,11 +626,13 @@ fun ShareDestinationChoiceDialog(
             HorizontalDivider(color = ChatPalette.SoftDivider, modifier = Modifier.padding(horizontal = 20.dp))
             Spacer(Modifier.height(14.dp))
 
-            // Action buttons UNDER the people row
+            // SECTION 2 (UNDER PEOPLE): Instagram-style circular action buttons row
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("share_actions_row")
             ) {
                 if (shareText.isNotBlank()) {
                     item {
@@ -581,7 +651,31 @@ fun ShareDestinationChoiceDialog(
                 }
                 item {
                     ShareActionCircle(
-                        label = "In Chat",
+                        label = "Share",
+                        icon = Icons.Outlined.Share,
+                        testTag = "share_choice_other_apps_button",
+                        onClick = {
+                            onDismiss()
+                            onShareToOtherApps()
+                        }
+                    )
+                }
+                if (onDownload != null) {
+                    item {
+                        ShareActionCircle(
+                            label = "Download",
+                            icon = Icons.Outlined.Download,
+                            testTag = "share_action_download",
+                            onClick = {
+                                onDismiss()
+                                onDownload()
+                            }
+                        )
+                    }
+                }
+                item {
+                    ShareActionCircle(
+                        label = "Chat",
                         icon = Icons.Outlined.Lock,
                         testTag = "share_action_open_chat",
                         onClick = {
@@ -590,16 +684,18 @@ fun ShareDestinationChoiceDialog(
                         }
                     )
                 }
-                item {
-                    ShareActionCircle(
-                        label = "Other Apps",
-                        icon = Icons.Outlined.Share,
-                        testTag = "share_choice_other_apps_button",
-                        onClick = {
-                            onDismiss()
-                            onShareToOtherApps()
-                        }
-                    )
+                if (onInviteFriend != null) {
+                    item {
+                        ShareActionCircle(
+                            label = "Invite",
+                            icon = Icons.Outlined.Link,
+                            testTag = "share_action_invite",
+                            onClick = {
+                                onDismiss()
+                                onInviteFriend()
+                            }
+                        )
+                    }
                 }
             }
         }

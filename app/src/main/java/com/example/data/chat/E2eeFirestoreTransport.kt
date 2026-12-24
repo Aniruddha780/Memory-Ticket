@@ -410,6 +410,18 @@ class E2eeFirestoreTransport(
             }
     }
 
+    suspend fun fetchPendingEnvelopes(myUid: String): Result<List<PendingEnvelopeDoc>> =
+        runFirestoreOp(OperationType.LIST, "e2eePendingEnvelopes") {
+            val snap = envelopesCol()
+                .whereEqualTo("recipientUid", myUid)
+                .limit(100)
+                .get()
+                .await()
+            snap.documents
+                .mapNotNull { it.toPendingEnvelope() }
+                .sortedBy { it.createdAtMs }
+        }
+
     suspend fun deletePendingEnvelope(envelopeId: String): Result<Unit> =
         runFirestoreOp(OperationType.DELETE, "e2eePendingEnvelopes/$envelopeId") {
             envelopesCol().document(envelopeId).delete().await()

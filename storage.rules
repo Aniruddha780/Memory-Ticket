@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Reference Firebase Storage Security Rules for encrypted chat attachments.
+// Activate by enabling Firebase Storage in the Firebase Console and deploying these rules.
+// Only encrypted AES-256-GCM blobs are permitted; encryption keys travel exclusively inside
+// Signal Protocol envelopes in Firestore.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /e2eeAttachments/{conversationId}/{attachmentId} {
+      allow read: if request.auth != null &&
+                     request.auth.uid in resource.metadata.pendingUids.split(',');
+
+      allow create: if request.auth != null &&
+                       request.resource.size > 0 &&
+                       request.resource.size <= 5 * 1024 * 1024 &&
+                       request.resource.contentType == 'application/octet-stream' &&
+                       request.resource.metadata.senderUid == request.auth.uid &&
+                       request.resource.metadata.sha256Hex.size() == 64;
+
+      allow delete: if request.auth != null && (
+                       resource.metadata.senderUid == request.auth.uid ||
+                       request.auth.uid in resource.metadata.pendingUids.split(',')
+                     );
+    }
+  }
+}

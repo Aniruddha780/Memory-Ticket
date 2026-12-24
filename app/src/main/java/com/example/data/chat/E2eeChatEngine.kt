@@ -257,6 +257,11 @@ class E2eeChatEngine(
                         transport.updatePresence(ownerUid, crypto.deviceId, online = true)
                     }
                     flushOutbox()
+                    transport.fetchPendingEnvelopes(ownerUid).onSuccess { pending ->
+                        if (pending.isNotEmpty()) {
+                            processIncomingEnvelopes(pending)
+                        }
+                    }
                     _syncStatus.value = "End-to-end encrypted"
                 }
             }
@@ -578,7 +583,7 @@ class E2eeChatEngine(
                 text = clean,
                 timestampMs = now
             )
-            encryptAndQueuePayload(conv, payload, msgId, envelopeOverride = EnvelopeKinds.EDIT, notify = false)
+            encryptAndQueuePayload(conv, payload, localMessageId = "", notify = false)
         }
 
     suspend fun deleteMessageForEveryone(convId: String, msgId: String): Result<Unit> =
@@ -597,7 +602,7 @@ class E2eeChatEngine(
                 targetMessageId = msgId,
                 timestampMs = now
             )
-            encryptAndQueuePayload(conv, payload, msgId, envelopeOverride = EnvelopeKinds.DELETE, notify = false)
+            encryptAndQueuePayload(conv, payload, localMessageId = "", notify = false)
         }
 
     suspend fun toggleReaction(convId: String, msgId: String, emoji: String): Result<Unit> =
@@ -618,7 +623,7 @@ class E2eeChatEngine(
                 reactionRemove = removed,
                 timestampMs = System.currentTimeMillis()
             )
-            encryptAndQueuePayload(conv, payload, msgId, envelopeOverride = EnvelopeKinds.REACTION, notify = false)
+            encryptAndQueuePayload(conv, payload, localMessageId = "", notify = false)
         }
 
     suspend fun setTyping(convId: String, typing: Boolean) = withContext(Dispatchers.IO) {
@@ -639,7 +644,7 @@ class E2eeChatEngine(
                 disappearingSeconds = seconds,
                 timestampMs = System.currentTimeMillis()
             )
-            encryptAndQueuePayload(conv, payload, newId("tmr"), notify = false)
+            encryptAndQueuePayload(conv, payload, localMessageId = "", notify = false)
         }
 
     // --- Core Encrypt + Outbox Queue + Retry ---
@@ -878,6 +883,7 @@ class E2eeChatEngine(
                             val senderName = payload.senderName.ifBlank { senderBundle?.displayName ?: conv?.title ?: "Friend" }
                             val senderPhoto = senderBundle?.photoUrl.orEmpty().ifBlank { conv?.peerPhotoUrl.orEmpty() }
                             val isGroup = conv?.isGroup == true || env.conversationId.startsWith("grp_")
+                            // Decrypted strictly on-device; lock-screen public fallback remains generic (VISIBILITY_PRIVATE).
                             val displayPreview = when (payload.kind) {
                                 PayloadKinds.IMAGE -> "📷 ${payload.text.ifBlank { "Sent a photo" }}"
                                 PayloadKinds.TICKET -> {
@@ -889,7 +895,7 @@ class E2eeChatEngine(
                             if (senderPhoto.isNotBlank() && conv != null && !conv.isGroup && conv.peerPhotoUrl != senderPhoto) {
                                 dao.upsertConversation(conv.copy(peerPhotoUrl = senderPhoto))
                             }
-                            // 1. Emit live in-app floating reply banner
+                            // 1. Emit live Instagram/WhatsApp-style floating in-app banner with avatar, sender, message & reply bar
                             _incomingBanner.tryEmit(
                                 IncomingChatBanner(
                                     conversationId = env.conversationId,
@@ -902,7 +908,7 @@ class E2eeChatEngine(
                                     timestampMs = payload.timestampMs
                                 )
                             )
-                            // 2. Post Instagram/WhatsApp-style OS heads-up notification with avatar + inline reply bar
+                            // 2. Post Instagram/WhatsApp-style OS heads-up notification with avatar, sender, message & inline reply bar
                             AnniversaryReminderManager.postChatMessagingNotification(
                                 context = appContext,
                                 notificationId = 9400 + (env.conversationId.hashCode() and 0x7FF),
@@ -998,8 +1004,6 @@ class E2eeChatEngine(
                     val outFile = File(mediaDir, "${payload.messageId}.jpg")
                     outFile.writeBytes(plaintextBytes)
                     localMediaPath = outFile.absolutePath
-                    // Clean up temporary encrypted attachment blob after local decrypt & save
-                    transport.ackAttachmentAndCleanup(payload.attachmentId, ownerUid)
                 }
 
                 val conv = dao.getConversation(ownerUid, env.conversationId)
@@ -1040,6 +1044,10 @@ class E2eeChatEngine(
                     incrementUnread = isUnread,
                     nowMs = now
                 )
+                // Only clean up the temporary encrypted server attachment AFTER local Room commit succeeds
+                if (payload.kind == PayloadKinds.IMAGE && !payload.attachmentId.isNullOrBlank()) {
+                    transport.ackAttachmentAndCleanup(payload.attachmentId, ownerUid)
+                }
                 true
             }
             else -> {
@@ -1096,13 +1104,15 @@ class E2eeChatEngine(
                     conversationId = convId,
                     recipientUid = senderUid,
                     recipientDeviceId = SignalCryptoManager.DEFAULT_DEVICE_ID,
-                    envelopeKind = EnvelopeKinds.DELIVERY_ACK,
+                    envelopeKind = enc.envelopeKind,
                     ciphertextBase64 = enc.ciphertextBase64,
                     notifyGeneric = false,
                     nextRetryAtMs = System.currentTimeMillis(),
                     createdAtMs = System.currentTimeMillis()
                 )
             )
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to encrypt DELIVERY_ACK for $senderUid", e)
         }
 
         if (isRead) {
@@ -1130,13 +1140,15 @@ class E2eeChatEngine(
                     conversationId = convId,
                     recipientUid = senderUid,
                     recipientDeviceId = SignalCryptoManager.DEFAULT_DEVICE_ID,
-                    envelopeKind = EnvelopeKinds.READ_ACK,
+                    envelopeKind = enc.envelopeKind,
                     ciphertextBase64 = enc.ciphertextBase64,
                     notifyGeneric = false,
                     nextRetryAtMs = System.currentTimeMillis(),
                     createdAtMs = System.currentTimeMillis()
                 )
             )
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to encrypt READ_ACK for $senderUid", e)
         }
         dao.updateMessageStatus(ownerUid, msgId, DeliveryStatuses.READ, System.currentTimeMillis())
     }

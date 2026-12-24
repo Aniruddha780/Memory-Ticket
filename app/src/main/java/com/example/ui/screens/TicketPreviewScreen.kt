@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.export.TicketExporter
 import com.example.data.chat.E2eeChatEngine
+import com.example.data.chat.SharedTicketSnapshot
 import com.example.data.local.LocalConversationEntity
 import com.example.model.ExportFormat
 import com.example.model.TicketDraft
@@ -522,14 +523,28 @@ fun TicketPreviewScreen(
 
         if (showShareChoiceDialog) {
             val ticketShareText = remember(draft) { TicketExporter.buildShareText(draft) }
+            val ticketSnapshot = remember(draft) {
+                SharedTicketSnapshot(
+                    ticketId = draft.id.toString(),
+                    title = draft.title.ifBlank { draft.templateType.displayName },
+                    subtitle = draft.names.ifBlank { draft.extraDetail },
+                    dateLabel = draft.dateText,
+                    location = draft.location,
+                    themeName = draft.colorTheme.name,
+                    categoryName = draft.templateType.shortName,
+                    unlockCode = draft.serialNumber
+                )
+            }
             ShareDestinationChoiceDialog(
                 title = "Share Ticket",
                 subtitle = "Send privately to your friends first, or share to another app.",
                 shareText = ticketShareText,
+                ticketSnapshot = ticketSnapshot,
                 e2eeEngine = e2eeEngine,
                 currentUserId = currentUserId,
                 onSignInWithGoogle = onSignInWithGoogle,
                 onSentToConversation = onSentToConversation,
+                onDownload = { export(defaultExportFormat, shareAfter = false) },
                 onShowToast = onShowMessage,
                 onSendInChat = { onSendToChat(ticketShareText) },
                 onShareToOtherApps = { export(defaultExportFormat, shareAfter = true) },

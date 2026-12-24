@@ -20,6 +20,7 @@
 - [All 15 Ticket Templates](#all-15-ticket-templates)
 - [Voice Memories](#voice-memories)
 - [Photo Booth Multi-Shot Experience](#photo-booth-multi-shot-experience)
+- [End-to-End Encrypted Chat (Signal Protocol)](#end-to-end-encrypted-chat-signal-protocol)
 - [Automatic AI Photo Verification](#automatic-ai-photo-verification)
 - [First-Launch Welcome & Legal Notice](#first-launch-welcome--legal-notice)
 - [Design & Aesthetic](#design--aesthetic)
@@ -77,7 +78,8 @@ Every change pushed to this repository automatically builds a fresh installable 
 - **Instant Local Storage Warning**: first-time unsigned users get a compact notice explaining that tickets live locally until backed up or exported.
 
 ### Sharing, Downloading & Notifications
-- **Native Android Share Sheet** sharing **both** the high-resolution rendered ticket image (with safe `ClipData` and `FLAG_GRANT_READ_URI_PERMISSION`) **and** rich formatted text containing the ticket title, names/venue, date & time, location, extra details, personal message, voice memory duration (if attached), and ticket serial code.
+- **Instagram-Style Share Sheet & Native Sharing**: tapping **Share** on a ticket preview or in **Memories** opens an Instagram-style sheet showing your **invited friends and chat contacts first** (horizontal avatar row with multi-select and encrypted ticket sending), followed by quick actions underneath (**Copy**, **Share**, **Download**, **Chat**, and **Invite**). Shares **both** the high-resolution rendered ticket image (with safe `ClipData` and `FLAG_GRANT_READ_URI_PERMISSION`) **and** rich formatted text containing the ticket title, names/venue, date & time, location, extra details, personal message, voice memory duration (if attached), and ticket serial code.
+- **External App Sharing (`ACTION_SEND`)**: share text, Reels links, or URLs directly from other apps into Ticket Memories to send them via encrypted chat or copy/re-share.
 - **One-Tap Local Download**: saved ticket previews include a **Download** button that writes high-resolution prints directly to `Gallery/Ticket Memories` (PNG/JPEG) or `Documents/Ticket Memories` (PDF).
 - **Minimal Modern Notification Banners**: every in-app alert uses a sleek rounded banner with a clear title, detailed message, matching contextual icon, smooth slide/scale motion, and tap-to-dismiss support.
 
@@ -146,6 +148,20 @@ For the **Photo Booth Strip** (`4` frames), Ticket Memories removes all cluttere
 - **Pause Anytime**: pressing Back inside the camera stops the sequence cleanly and keeps every shot you already captured.
 - **Continue Where You Left Off**: if you already added 1–3 photos, tapping **Next Shot** resumes from the next open frame; if all 4 are filled, tapping **Camera** starts a fresh 4-shot retake.
 - **Smart AI Handling**: automatic AI verification runs on the primary frame so follow-up shots load quickly without restarting analysis.
+
+---
+
+## End-to-End Encrypted Chat (Signal Protocol)
+
+Ticket Memories includes an integrated **one-to-one and group messaging system** styled in the app's vintage creamy white (`#FAF8F5`) and warm dark brown (`#65432F`) aesthetic, built on the official **Signal Protocol (`libsignal-android`)**:
+
+- **Real Cryptography**: PQXDH (`Kyber-1024` + X3DH) authenticated key exchange with one-time prekeys, Double Ratchet for forward secrecy and post-compromise security, and Signal Sender Keys for group chats.
+- **On-Device Key Storage**: Private identity keys, prekeys, session records, and sender keys stay strictly on your device in Room wrapped with **AndroidKeyStore AES-256-GCM** encryption — never uploaded to Firebase.
+- **Offline-First WhatsApp-Style Delivery**: Messages encrypt locally, upload as ciphertext to Firestore, wait when the recipient is offline, decrypt locally upon reconnect, send encrypted delivery/read acknowledgements, and delete the server copy only after confirmed local save.
+- **Encrypted Media & Ticket Sharing**: Images are compressed and encrypted client-side with **AES-256-GCM + SHA-256 integrity checks** (temporary server copies clean up once recipients acknowledge download). Memory Tickets and incoming phone shares (`ACTION_SEND` text/Reels/links) travel inside encrypted payloads.
+- **Full Chat Experience**: Replies, reactions, edit & delete for everyone, Instagram-style **typing** bubble and header indicators, **Seen** / **Delivered** / **Sent** read receipts, online/last-seen presence, unread counts, local history search, block & report, optional disappearing messages, 60-digit safety-number verification with key-change alerts, scheduled prekey rotation, and passphrase-protected key backup/restore (`PBKDF2WithHmacSHA256` + `AES-256-GCM`).
+- **Rich In-App & OS Notifications with Inline Reply**: incoming encrypted messages decrypt on-device and appear in both a floating in-app banner and an Android `MessagingStyle` heads-up notification showing the **sender's name**, **circular profile picture**, **decrypted message preview**, and an **inline writing bar + Send button** to reply without opening the app (while keeping Firestore ciphertext-only and locked screens generic via `VISIBILITY_PRIVATE`).
+- **Reference Backend Config**: Includes `firestore.rules`, `firestore.test.js`, `storage.rules`, and reference `functions/index.js` (for background FCM push and scheduled expired-queue cleanup when deployed on Firebase Blaze).
 
 ---
 
@@ -351,6 +367,31 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Added **Save Changes** feedback in the editor when no edits were made.
 - **Automated Releases**
   - Added GitHub Actions workflow to build and attach a downloadable `.apk` file to every GitHub Release automatically.
+
+### `v1.1` — End-to-End Encrypted Chat & Privacy Updates
+- **End-to-End Encrypted Messaging (Signal Protocol)**
+  - Added 1:1 private chat and group chats using PQXDH (`Kyber-1024` + X3DH), Double Ratchet, and Sender Keys (`libsignal-android`).
+  - Stored keys and message history locally in Room with AndroidKeyStore AES-256-GCM wrapping for key material.
+  - Added offline retry outbox, replay/duplicate protection, delivery-ack-before-server-delete cleanup, and automatic pending-envelope sync on reconnect.
+  - Added encrypted photo sharing (compression + AES-256-GCM + SHA-256 check + post-delivery cleanup), encrypted Memory Ticket sharing, replies, reactions, edit/delete, typing/presence indicators, local search, disappearing messages, safety-number verification, key-change warnings, prekey rotation, block/report, and passphrase-encrypted key backup/restore.
+- **Notification Privacy & Protocol Fixes**
+  - Updated chat notifications and inline reply confirmations to use strictly generic text without exposing plaintext message content, captions, or ticket titles.
+  - Fixed `GROUP_SENDER_KEY` and control message handling so group edits, deletions, reactions, and sender-key distributions decrypt cleanly over both new and established sessions.
+  - Moved temporary encrypted attachment cleanup strictly after confirmed local Room commit.
+  - Added reference `storage.rules` and `functions/index.js` for optional Firebase Storage and background FCM push/cleanup deployment.
+
+### `v1.2` — Rich Chat Notifications & Instagram-Style Share Sheet
+- **Instagram & WhatsApp-Style Chat Notifications**
+  - Updated in-app floating banners and Android OS `MessagingStyle` heads-up notifications to show the **sender's name**, **circular profile picture**, and **on-device decrypted message preview** (text, photo caption, or shared ticket title).
+  - Added an **inline reply bar + Send button** directly inside both the in-app banner and the phone notification (`RemoteInput`) so users can reply without opening the chat screen, whether in the app or backgrounded while online.
+  - Preserved strict end-to-end encryption (Firestore stays ciphertext-only) and kept locked-screen privacy via `VISIBILITY_PRIVATE` generic fallback text.
+  - Updated inline reply confirmation notifications to reflect the sender's name, avatar, and `"You replied: …"`.
+- **Instagram-Style Share Sheet (Preview & Memories)**
+  - Upgraded the share sheet triggered from both **Ticket Preview** and **Memories** to show your **invited friends / chat contacts first** in a horizontal avatar row with online dots, multi-select checkmarks, and a direct encrypted **Send** button.
+  - Placed action buttons underneath (**Copy**, **Share**, **Download**, **Chat**, and **Invite**), keeping external app sharing (`ACTION_SEND` for text, Reels links, and URLs) and native multi-app sharing seamlessly accessible.
+- **Seen & Typing Indicators**
+  - Verified Instagram-style animated 3-dot typing bubble, live `"typing…"` header status, and sticky **Seen** / **Delivered** / **Sent** read-receipt state directly beneath outgoing messages.
+
 
 ---
 

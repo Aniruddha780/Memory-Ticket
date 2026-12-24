@@ -65,7 +65,7 @@ class ChatReplyReceiver : BroadcastReceiver() {
                             }
                             engine.sendTextMessage(convId, replyText)
                             engine.markConversationRead(convId)
-                            // Update notification to confirm reply was sent inline
+                            // Update notification to confirm reply was sent inline (lock screen stays generic via VISIBILITY_PRIVATE)
                             AnniversaryReminderManager.postChatMessagingNotification(
                                 context = context.applicationContext,
                                 notificationId = notificationId,
@@ -74,7 +74,7 @@ class ChatReplyReceiver : BroadcastReceiver() {
                                 senderPhotoUrl = senderPhotoUrl,
                                 messageText = "You replied: $replyText",
                                 isGroup = isGroup,
-                                groupTitle = groupTitle
+                                groupTitle = if (isGroup) groupTitle else ""
                             )
                         }
                     }

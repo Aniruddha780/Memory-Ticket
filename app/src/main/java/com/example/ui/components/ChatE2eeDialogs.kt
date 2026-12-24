@@ -148,7 +148,7 @@ fun SafetyNumberDialog(
                     Spacer(Modifier.height(12.dp))
                 } else if (info == null) {
                     Text(
-                        text = "Safety number will appear once ${info?.peerName ?: "your contact"} publishes their encrypted key bundle.",
+                        text = "Safety number will appear once your contact publishes their encrypted key bundle.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ChatPalette.SecondaryBrown,
                         textAlign = TextAlign.Center

@@ -284,23 +284,27 @@ class SignalCryptoManager(
         val raw = b64Dec.decode(ciphertextBase64)
         val sessionCipher = SessionCipher(store, addr)
         return when (envelopeKind) {
-            EnvelopeKinds.SIGNAL_PREKEY,
-            EnvelopeKinds.GROUP_SENDER_KEY -> {
-                val msg = PreKeySignalMessage(raw)
-                try {
-                    sessionCipher.decrypt(msg)
-                } catch (e: org.signal.libsignal.protocol.DuplicateMessageException) {
-                    throw e
-                } catch (e: org.signal.libsignal.protocol.UntrustedIdentityException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Fallback only if envelope label mismatched an established SignalMessage
-                    sessionCipher.decrypt(SignalMessage(raw))
-                }
+            EnvelopeKinds.SIGNAL_PREKEY -> {
+                sessionCipher.decrypt(PreKeySignalMessage(raw))
+            }
+            EnvelopeKinds.SIGNAL_MSG -> {
+                sessionCipher.decrypt(SignalMessage(raw))
             }
             else -> {
-                val msg = SignalMessage(raw)
-                sessionCipher.decrypt(msg)
+                // Handles GROUP_SENDER_KEY and legacy labeled control envelopes that may carry
+                // either a PreKeySignalMessage (initial session) or a SignalMessage (existing session).
+                val preKeyMsg = try {
+                    PreKeySignalMessage(raw)
+                } catch (_: org.signal.libsignal.protocol.InvalidMessageException) {
+                    null
+                } catch (_: org.signal.libsignal.protocol.InvalidVersionException) {
+                    null
+                }
+                if (preKeyMsg != null) {
+                    sessionCipher.decrypt(preKeyMsg)
+                } else {
+                    sessionCipher.decrypt(SignalMessage(raw))
+                }
             }
         }
     }

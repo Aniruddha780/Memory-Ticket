@@ -226,4 +226,83 @@ class E2eeSignalProtocolTest {
         assertTrue(removedRem)
         assertTrue(ReactionsCodec.decode(afterRemove).isEmpty())
     }
+
+    @Test
+    fun groupSenderKey_overExistingOneToOneSession_decryptsCleanly() {
+        val alice = newManager("alice_uid")
+        val bob = newManager("bob_uid")
+
+        alice.ensureInitialized("Alice")
+        val bobInit = bob.ensureInitialized("Bob")
+
+        // Establish 1:1 session first and exchange a message so subsequent encryptDirect uses SIGNAL_MSG
+        alice.processPreKeyBundle(bobInit.publicBundle, bobInit.oneTimePreKeys.first())
+        val first = alice.encryptDirect("bob_uid", 1, "hello".toByteArray(Charsets.UTF_8))
+        bob.decryptDirect("alice_uid", 1, first.envelopeKind, first.ciphertextBase64)
+        val reply = bob.encryptDirect("alice_uid", 1, "hey!".toByteArray(Charsets.UTF_8))
+        alice.decryptDirect("bob_uid", 1, reply.envelopeKind, reply.ciphertextBase64)
+
+        // Now Alice sends a SenderKeyDistributionMessage labeled as GROUP_SENDER_KEY
+        val distId = UUID.randomUUID().toString()
+        val skdm = alice.createSenderKeyDistribution(distId)
+        val distPayload = E2eePayload(
+            kind = PayloadKinds.SENDER_KEY_DIST,
+            messageId = "skd_1",
+            conversationId = "grp_test",
+            senderName = "Alice",
+            distributionId = distId,
+            senderKeyDistBase64 = skdm
+        ).toJsonString().toByteArray(Charsets.UTF_8)
+        val wrappedDist = alice.encryptDirect("bob_uid", 1, distPayload)
+        assertEquals(com.example.data.chat.EnvelopeKinds.SIGNAL_MSG, wrappedDist.envelopeKind)
+
+        // Decrypting with GROUP_SENDER_KEY label MUST succeed even when wrapped in SignalMessage
+        val decBytes = bob.decryptDirect(
+            senderUid = "alice_uid",
+            senderDeviceId = 1,
+            envelopeKind = com.example.data.chat.EnvelopeKinds.GROUP_SENDER_KEY,
+            ciphertextBase64 = wrappedDist.ciphertextBase64
+        )
+        val decoded = E2eePayload.fromJsonString(String(decBytes, Charsets.UTF_8))
+        assertEquals(PayloadKinds.SENDER_KEY_DIST, decoded.kind)
+        bob.processSenderKeyDistribution("alice_uid", 1, decoded.senderKeyDistBase64!!)
+
+        // Group text + group edit both decrypt cleanly with GROUP_MSG envelope kind
+        val gMsg = alice.encryptGroup(distId, "Original group msg".toByteArray(Charsets.UTF_8))
+        assertEquals("Original group msg", String(bob.decryptGroup("alice_uid", 1, gMsg.ciphertextBase64), Charsets.UTF_8))
+
+        val gEdit = E2eePayload(
+            kind = PayloadKinds.EDIT,
+            messageId = "edt_1",
+            conversationId = "grp_test",
+            targetMessageId = "msg_1",
+            text = "Edited group msg"
+        ).toJsonString().toByteArray(Charsets.UTF_8)
+        val gEditEnv = alice.encryptGroup(distId, gEdit)
+        val gEditDec = E2eePayload.fromJsonString(String(bob.decryptGroup("alice_uid", 1, gEditEnv.ciphertextBase64), Charsets.UTF_8))
+        assertEquals(PayloadKinds.EDIT, gEditDec.kind)
+        assertEquals("Edited group msg", gEditDec.text)
+    }
+
+    @Test
+    fun offlineQueue_multipleMessages_decryptInOrderAndAfterKeyRotation() {
+        val alice = newManager("alice_uid")
+        val bob = newManager("bob_uid")
+
+        alice.ensureInitialized("Alice")
+        val bobInit = bob.ensureInitialized("Bob")
+        alice.processPreKeyBundle(bobInit.publicBundle, bobInit.oneTimePreKeys.first())
+
+        // Alice queues 5 messages while Bob is offline
+        val queued = (1..5).map { idx ->
+            alice.encryptDirect("bob_uid", 1, "Offline note #$idx".toByteArray(Charsets.UTF_8))
+        }
+
+        // Bob rotates signed/Kyber prekeys after coming back, old queued messages still decrypt
+        bob.ensureInitialized("Bob", forceRotateSignedPreKey = true)
+        queued.forEachIndexed { idx, env ->
+            val dec = String(bob.decryptDirect("alice_uid", 1, env.envelopeKind, env.ciphertextBase64), Charsets.UTF_8)
+            assertEquals("Offline note #${idx + 1}", dec)
+        }
+    }
 }

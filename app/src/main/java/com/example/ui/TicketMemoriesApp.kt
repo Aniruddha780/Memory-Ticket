@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -153,7 +154,9 @@ import com.example.ui.components.LocalLockTicketCodes
 import com.example.ui.components.LocalRequestUnlockTicketCodes
 import com.example.ui.components.LocalTicketCodesUnlocked
 import com.example.ui.components.MemoriesLockGate
+import com.example.data.chat.SharedTicketSnapshot
 import com.example.ui.components.ScannedTicketDetailsDialog
+import com.example.ui.components.ShareDestinationChoiceDialog
 import com.example.ui.components.ShareToChatDialog
 import com.example.ui.components.TicketDeleteAnimationOverlay
 import com.example.ui.screens.TicketWrappedDialog
@@ -307,6 +310,7 @@ fun TicketMemoriesApp(
     var activeConversation by remember { mutableStateOf<LocalConversationEntity?>(null) }
     var activeChatBanner by remember { mutableStateOf<IncomingChatBanner?>(null) }
     var shareToChatText by remember { mutableStateOf<String?>(null) }
+    var pendingShareTickets by remember { mutableStateOf<List<TicketDraft>?>(null) }
     var pendingChatInviteDialog by remember { mutableStateOf<ChatInvitePreview?>(null) }
     var isJoiningInviteDialog by remember { mutableStateOf(false) }
     var showWrappedDialog by remember { mutableStateOf(false) }
@@ -1040,17 +1044,7 @@ fun TicketMemoriesApp(
                                 onArchiveTickets = viewModel::archiveTickets,
                                 onShareTickets = { chosen ->
                                     if (chosen.isNotEmpty()) {
-                                        coroutineScope.launch {
-                                            isBatchActionBusy = true
-                                            val result = runCatching {
-                                                val uris = TicketExporter.prepareShareUris(context, chosen)
-                                                TicketExporter.launchMultiShareSheet(context, uris, chosen)
-                                            }
-                                            isBatchActionBusy = false
-                                            result.onFailure {
-                                                viewModel.showToast("Share Failed | Could not prepare tickets for sharing.")
-                                            }
-                                        }
+                                        pendingShareTickets = chosen
                                     }
                                 },
                                 onMoveTicketsToAlbum = { ids -> pendingMoveToAlbumIds = ids },
@@ -1825,6 +1819,92 @@ fun TicketMemoriesApp(
                         }
                     },
                     onDismiss = { shareToChatText = null }
+                )
+            }
+
+            pendingShareTickets?.let { chosen ->
+                val shareText = remember(chosen) {
+                    chosen.joinToString("\n\n") { TicketExporter.buildShareText(it) }
+                }
+                val singleSnapshot = remember(chosen) {
+                    chosen.singleOrNull()?.let { d ->
+                        SharedTicketSnapshot(
+                            ticketId = d.id.toString(),
+                            title = d.title.ifBlank { d.templateType.displayName },
+                            subtitle = d.names.ifBlank { d.extraDetail },
+                            dateLabel = d.dateText,
+                            location = d.location,
+                            themeName = d.colorTheme.name,
+                            categoryName = d.templateType.shortName,
+                            unlockCode = d.serialNumber
+                        )
+                    }
+                }
+                ShareDestinationChoiceDialog(
+                    title = if (chosen.size == 1) "Share Ticket" else "Share ${chosen.size} Tickets",
+                    subtitle = "Send to your invited friends first, or share to another app.",
+                    shareText = shareText,
+                    ticketSnapshot = singleSnapshot,
+                    e2eeEngine = e2eeEngine,
+                    currentUserId = currentUserId,
+                    onSignInWithGoogle = onSignInWithGoogle,
+                    onSentToConversation = { convo ->
+                        pendingShareTickets = null
+                        activeConversation = convo
+                        navController.navigate(TicketRoutes.INBOX) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                        }
+                        navController.navigate(TicketRoutes.CHAT) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onSendInChat = {
+                        pendingShareTickets = null
+                        shareToChatText = shareText
+                    },
+                    onShareToOtherApps = {
+                        pendingShareTickets = null
+                        coroutineScope.launch {
+                            isBatchActionBusy = true
+                            val result = runCatching {
+                                val uris = TicketExporter.prepareShareUris(context, chosen)
+                                TicketExporter.launchMultiShareSheet(context, uris, chosen)
+                            }
+                            isBatchActionBusy = false
+                            result.onFailure {
+                                viewModel.showToast("Share Failed | Could not prepare tickets for sharing.")
+                            }
+                        }
+                    },
+                    onDownload = {
+                        pendingShareTickets = null
+                        coroutineScope.launch {
+                            isBatchActionBusy = true
+                            val result = TicketExporter.saveTicketsAsPngBatch(context, chosen)
+                            isBatchActionBusy = false
+                            viewModel.showToast(result.displayMessage)
+                        }
+                    },
+                    onInviteFriend = {
+                        pendingShareTickets = null
+                        coroutineScope.launch {
+                            chatRepository.createInviteLink(effectiveUserName, userPhotoUrl)
+                                .onSuccess { inviteLink ->
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "Join me in encrypted chat on Ticket Memories: $inviteLink"
+                                        )
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Invite Link"))
+                                }
+                                .onFailure { viewModel.showToast("Could not create invite link right now.") }
+                        }
+                    },
+                    onShowToast = viewModel::showToast,
+                    onDismiss = { pendingShareTickets = null }
                 )
             }
 

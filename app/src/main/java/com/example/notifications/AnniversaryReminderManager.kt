@@ -260,8 +260,8 @@ object AnniversaryReminderManager {
     /**
      * Posts an Instagram / WhatsApp-style heads-up notification decrypted strictly on-device:
      *  - Sender name + circular profile picture (or vintage monogram circle fallback)
-     *  - Actual decrypted message text when unlocked
-     *  - Safe generic public version on locked screens (VISIBILITY_PRIVATE)
+     *  - Decrypted message preview when unlocked
+     *  - Generic public version on lock screens (VISIBILITY_PRIVATE)
      *  - Inline writing bar + Send button (RemoteInput) to reply without opening the app
      *  - "Mark as read" button that sends an encrypted READ_ACK
      */
@@ -280,7 +280,9 @@ object AnniversaryReminderManager {
         ensureChatChannel(context)
 
         val safeName = senderName.ifBlank { "Friend" }
-        val safeText = messageText.ifBlank { "New message" }
+        val safeText = messageText.ifBlank {
+            if (isGroup) "You received a new group message." else "You received a new message."
+        }
         val avatarBitmap = loadCircularAvatarBitmap(context, senderPhotoUrl, safeName)
         val senderIcon = androidx.core.graphics.drawable.IconCompat.createWithBitmap(avatarBitmap)
 
