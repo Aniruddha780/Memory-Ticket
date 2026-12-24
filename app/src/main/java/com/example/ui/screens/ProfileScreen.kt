@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +57,7 @@ import com.example.notifications.AnniversaryReminderManager
 import com.example.ui.TicketSyncState
 import com.example.ui.components.ArchivedTicketsDialog
 import com.example.ui.components.ModernBackIcon
+import com.example.ui.components.UniformOutlinedTextField
 import com.example.ui.components.RecycleBinDialog
 import com.example.ui.security.MemoriesLockHelper
 import com.example.widget.TicketWidgetUpdater
@@ -158,70 +162,30 @@ fun ProfileScreen(
                 showPinDialog = true
             },
             onClearMemoriesLock = onClearMemoriesLock,
+            onOpenPrivacyPolicy = { activeLegalDoc = LegalDocumentType.PRIVACY_POLICY },
             onShowMessage = onShowMessage,
             onBack = { showSecurityPage = false }
         )
         if (showPinDialog) {
-            AlertDialog(
-                onDismissRequest = { showPinDialog = false },
-                title = { Text(if (preferences.hasMemoriesPin) "Change 4-Digit PIN" else "Set 4-Digit PIN") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = pinInput,
-                            onValueChange = { v ->
-                                pinInput = v.filter { it.isDigit() }.take(4)
-                                pinError = null
-                            },
-                            label = { Text("Enter 4-digit PIN") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("profile_pin_input")
-                        )
-                        OutlinedTextField(
-                            value = pinConfirm,
-                            onValueChange = { v ->
-                                pinConfirm = v.filter { it.isDigit() }.take(4)
-                                pinError = null
-                            },
-                            label = { Text("Confirm 4-digit PIN") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("profile_pin_confirm_input")
-                        )
-                        if (pinError != null) {
-                            Text(
-                                text = pinError.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
+            AppPasswordDialog(
+                hasExistingPassword = preferences.hasMemoriesPin,
+                passwordInput = pinInput,
+                confirmInput = pinConfirm,
+                errorText = pinError,
+                onPasswordChange = { v ->
+                    pinInput = v.take(128)
+                    pinError = null
                 },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            when {
-                                pinInput.length != 4 -> pinError = "Enter exactly 4 digits."
-                                pinInput != pinConfirm -> pinError = "PINs do not match."
-                                else -> {
-                                    onSetMemoriesPin(pinInput)
-                                    showPinDialog = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.testTag("profile_pin_save_button")
-                    ) { Text("Save PIN") }
+                onConfirmChange = { v ->
+                    pinConfirm = v.take(128)
+                    pinError = null
                 },
-                dismissButton = {
-                    TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
-                }
+                onErrorChange = { pinError = it },
+                onSave = {
+                    onSetMemoriesPin(pinInput)
+                    showPinDialog = false
+                },
+                onDismiss = { showPinDialog = false }
             )
         }
         return
@@ -296,24 +260,12 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Minimal top header: < on left, centered "Your account"
+        // Minimal top header: centered "Your account" (no back chevron on main profile tab)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 10.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .testTag("profile_back_button")
-            ) {
-                ModernBackIcon(
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-
             Text(
                 text = "Your account",
                 style = MaterialTheme.typography.titleMedium.copy(
@@ -435,23 +387,6 @@ fun ProfileScreen(
             }
             item {
                 AccountMenuRow(
-                    title = "Archived tickets",
-                    testTag = "profile_archived_button",
-                    onClick = { showArchivedDialog = true }
-                )
-            }
-            item {
-                AccountMenuRow(
-                    title = "Recycle bin",
-                    testTag = "profile_recycle_bin_button",
-                    onClick = {
-                        onOpenRecycleBin()
-                        showRecycleBin = true
-                    }
-                )
-            }
-            item {
-                AccountMenuRow(
                     title = "Home screen widget",
                     testTag = "profile_add_widget_button",
                     onClick = {
@@ -469,6 +404,26 @@ fun ProfileScreen(
                     title = "Yearly Ticket Wrapped",
                     testTag = "profile_open_wrapped_row",
                     onClick = onOpenWrapped
+                )
+            }
+
+            // Archive & bin section
+            item { AccountSectionHeading("Archive & bin") }
+            item {
+                AccountMenuRow(
+                    title = "Archived tickets",
+                    testTag = "profile_archived_button",
+                    onClick = { showArchivedDialog = true }
+                )
+            }
+            item {
+                AccountMenuRow(
+                    title = "Recycle bin",
+                    testTag = "profile_recycle_bin_button",
+                    onClick = {
+                        onOpenRecycleBin()
+                        showRecycleBin = true
+                    }
                 )
             }
 
@@ -565,7 +520,7 @@ fun ProfileScreen(
             onDismissRequest = { showNameDialog = false },
             title = { Text("Display Name", style = MaterialTheme.typography.headlineSmall) },
             text = {
-                OutlinedTextField(
+                UniformOutlinedTextField(
                     value = draftName,
                     onValueChange = { draftName = it },
                     singleLine = true,
@@ -612,66 +567,25 @@ fun ProfileScreen(
     }
 
     if (showPinDialog) {
-        AlertDialog(
-            onDismissRequest = { showPinDialog = false },
-            title = { Text(if (preferences.hasMemoriesPin) "Change 4-Digit PIN" else "Set 4-Digit PIN") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = { v ->
-                            pinInput = v.filter { it.isDigit() }.take(4)
-                            pinError = null
-                        },
-                        label = { Text("Enter 4-digit PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_pin_input")
-                    )
-                    OutlinedTextField(
-                        value = pinConfirm,
-                        onValueChange = { v ->
-                            pinConfirm = v.filter { it.isDigit() }.take(4)
-                            pinError = null
-                        },
-                        label = { Text("Confirm 4-digit PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_pin_confirm_input")
-                    )
-                    if (pinError != null) {
-                        Text(
-                            text = pinError.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
+        AppPasswordDialog(
+            hasExistingPassword = preferences.hasMemoriesPin,
+            passwordInput = pinInput,
+            confirmInput = pinConfirm,
+            errorText = pinError,
+            onPasswordChange = { v ->
+                pinInput = v.take(128)
+                pinError = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        when {
-                            pinInput.length != 4 -> pinError = "Enter exactly 4 digits."
-                            pinInput != pinConfirm -> pinError = "PINs do not match."
-                            else -> {
-                                onSetMemoriesPin(pinInput)
-                                showPinDialog = false
-                            }
-                        }
-                    },
-                    modifier = Modifier.testTag("profile_pin_save_button")
-                ) { Text("Save PIN") }
+            onConfirmChange = { v ->
+                pinConfirm = v.take(128)
+                pinError = null
             },
-            dismissButton = {
-                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
-            }
+            onErrorChange = { pinError = it },
+            onSave = {
+                onSetMemoriesPin(pinInput)
+                showPinDialog = false
+            },
+            onDismiss = { showPinDialog = false }
         )
     }
 
@@ -747,3 +661,111 @@ private fun AccountMenuRow(
         }
     }
 }
+
+@Composable
+private fun AppPasswordDialog(
+    hasExistingPassword: Boolean,
+    passwordInput: String,
+    confirmInput: String,
+    errorText: String?,
+    onPasswordChange: (String) -> Unit,
+    onConfirmChange: (String) -> Unit,
+    onErrorChange: (String?) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var passwordVisible by remember { mutableStateOf(false) }
+    var confirmVisible by remember { mutableStateOf(false) }
+    val status = remember(passwordInput) { MemoriesLockHelper.evaluatePassword(passwordInput) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (hasExistingPassword) "Change App Password" else "Set App Password")
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                UniformOutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = onPasswordChange,
+                    label = { Text("New password") },
+                    singleLine = true,
+                    isError = errorText != null && !status.isValid,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_pin_input")
+                )
+                UniformOutlinedTextField(
+                    value = confirmInput,
+                    onValueChange = onConfirmChange,
+                    label = { Text("Confirm password") },
+                    singleLine = true,
+                    isError = errorText != null && status.isValid && passwordInput != confirmInput,
+                    visualTransformation = if (confirmVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { confirmVisible = !confirmVisible }) {
+                            Icon(
+                                imageVector = if (confirmVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (confirmVisible) "Hide confirm password" else "Show confirm password"
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_pin_confirm_input")
+                )
+                if (errorText != null) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("profile_password_error_text")
+                    )
+                }
+                PasswordRequirementsChecklist(
+                    status = status,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val missingMessage = MemoriesLockHelper.passwordValidationMessage(passwordInput)
+                    when {
+                        passwordInput.isEmpty() -> {
+                            onErrorChange("Please enter a password. Password must include at least 8 characters, 1 uppercase letter, 1 number, and 1 special character.")
+                        }
+                        missingMessage != null -> onErrorChange(missingMessage)
+                        passwordInput != confirmInput -> onErrorChange("Passwords do not match.")
+                        else -> onSave()
+                    }
+                },
+                modifier = Modifier.testTag("profile_pin_save_button")
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserPreferences
 import com.example.ui.components.ModernBackIcon
+import com.example.ui.security.TwoFactorAuthStorage
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -102,6 +103,7 @@ internal fun AccountManagementScreen(
                 currentConfirmedEmail = effectiveEmail,
                 onEmailVerified = { newEmail ->
                     AccountContactStorage.saveVerifiedEmail(context, newEmail)
+                    TwoFactorAuthStorage.setEmailRemovedOverride(context, false)
                     verifiedEmail = newEmail
                     onShowMessage("Verified | $newEmail has been confirmed.")
                     subPage = AccountManagementSubPage.MAIN
@@ -130,6 +132,7 @@ internal fun AccountManagementScreen(
                 googleLinkedPhone = googlePhone,
                 onPhoneVerified = { newPhone ->
                     AccountContactStorage.saveVerifiedPhone(context, newPhone)
+                    TwoFactorAuthStorage.setPhoneRemovedOverride(context, false)
                     verifiedPhone = newPhone
                     onShowMessage("Verified | ${newPhone.fullFormatted} has been confirmed.")
                 },
@@ -172,6 +175,7 @@ internal fun AccountManagementScreen(
                 onContinueDelete = {
                     PersonalInfoStorage.clear(context)
                     AccountContactStorage.clear(context)
+                    TwoFactorAuthStorage.clear(context)
                     subPage = AccountManagementSubPage.MAIN
                     onDeleteAccountAndData()
                 },
@@ -280,7 +284,7 @@ internal fun AccountManagementScreen(
             item {
                 FlatAccountValueRow(
                     title = "Password",
-                    value = if (preferences.hasMemoriesPin) "Change password" else "Set PIN",
+                    value = if (preferences.hasMemoriesPin) "Change password" else "Set password",
                     showConfirmedBadge = false,
                     testTag = "account_password_row",
                     onClick = { subPage = AccountManagementSubPage.PASSWORD }

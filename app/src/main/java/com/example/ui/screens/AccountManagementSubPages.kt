@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.ui.components.ModernBackIcon
+import com.example.ui.components.UniformOutlinedTextField
+import com.example.ui.security.MemoriesLockHelper
+import com.example.ui.security.PasswordRequirementStatus
 
 internal const val MASTER_VERIFICATION_OTP = "123456"
 
@@ -96,6 +99,13 @@ internal object AccountContactStorage {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_VERIFIED_EMAIL, email.trim())
+            .apply()
+    }
+
+    fun clearVerifiedEmail(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_VERIFIED_EMAIL)
             .apply()
     }
 
@@ -212,7 +222,7 @@ internal fun EmailAddressPage(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!awaitingOtp) {
-                OutlinedTextField(
+                UniformOutlinedTextField(
                     value = emailInput,
                     onValueChange = { emailInput = it },
                     label = { Text("Email address") },
@@ -280,7 +290,7 @@ internal fun EmailAddressPage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedTextField(
+                UniformOutlinedTextField(
                     value = otpInput,
                     onValueChange = { value ->
                         otpInput = value.filter { it.isDigit() }.take(6)
@@ -354,6 +364,61 @@ internal fun EmailAddressPage(
 }
 
 @Composable
+internal fun PasswordRequirementsChecklist(
+    status: PasswordRequirementStatus,
+    modifier: Modifier = Modifier
+) {
+    val metColor = Color(0xFF2E7D32)
+    val unmetColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Password requirements",
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        PasswordRuleRow(label = "At least 8 characters", met = status.hasMinLength, metColor = metColor, unmetColor = unmetColor)
+        PasswordRuleRow(label = "At least 1 uppercase letter (A–Z)", met = status.hasUppercase, metColor = metColor, unmetColor = unmetColor)
+        PasswordRuleRow(label = "At least 1 number (0–9)", met = status.hasNumber, metColor = metColor, unmetColor = unmetColor)
+        PasswordRuleRow(label = "At least 1 special character (!@#$%...)", met = status.hasSpecialChar, metColor = metColor, unmetColor = unmetColor)
+    }
+}
+
+@Composable
+private fun PasswordRuleRow(
+    label: String,
+    met: Boolean,
+    metColor: Color,
+    unmetColor: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = if (met) Icons.Filled.CheckCircle else Icons.Outlined.Lock,
+            contentDescription = if (met) "Requirement met" else "Requirement not met",
+            tint = if (met) metColor else unmetColor.copy(alpha = 0.7f),
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 13.sp,
+                fontWeight = if (met) FontWeight.Medium else FontWeight.Normal
+            ),
+            color = if (met) metColor else unmetColor
+        )
+    }
+}
+
+@Composable
 internal fun PasswordPage(
     hasExistingPin: Boolean,
     onSavePin: (String) -> Unit,
@@ -363,10 +428,15 @@ internal fun PasswordPage(
 ) {
     BackHandler(onBack = onBack)
 
-    var pinInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var confirmPasswordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var confirmVisible by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
 
-    val canSave = pinInput.length == 4
+    val requirementStatus = remember(passwordInput) {
+        MemoriesLockHelper.evaluatePassword(passwordInput)
+    }
 
     Column(
         modifier = modifier
@@ -403,17 +473,37 @@ internal fun PasswordPage(
             )
 
             Button(
-                enabled = canSave,
                 onClick = {
-                    onSavePin(pinInput)
-                    onBack()
+                    val missingMessage = MemoriesLockHelper.passwordValidationMessage(passwordInput)
+                    when {
+                        passwordInput.isEmpty() -> {
+                            errorText = "Please enter a password. Password must include at least 8 characters, 1 uppercase letter, 1 number, and 1 special character."
+                        }
+                        missingMessage != null -> {
+                            errorText = missingMessage
+                        }
+                        passwordInput != confirmPasswordInput -> {
+                            errorText = "Passwords do not match."
+                        }
+                        else -> {
+                            errorText = null
+                            onSavePin(passwordInput)
+                            onBack()
+                        }
+                    }
                 },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    containerColor = if (requirementStatus.isValid && passwordInput == confirmPasswordInput) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    contentColor = if (requirementStatus.isValid && passwordInput == confirmPasswordInput) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                 modifier = Modifier
@@ -436,16 +526,18 @@ internal fun PasswordPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = pinInput,
+            UniformOutlinedTextField(
+                value = passwordInput,
                 onValueChange = { raw ->
-                    pinInput = raw.filter { it.isDigit() }.take(4)
+                    passwordInput = raw.take(128)
+                    errorText = null
                 },
                 label = { Text("New password") },
-                placeholder = { Text("Create a 4-digit PIN") },
+                placeholder = { Text("Create an app password") },
                 singleLine = true,
+                isError = errorText != null && !requirementStatus.isValid,
                 visualTransformation = if (passwordVisible) {
                     VisualTransformation.None
                 } else {
@@ -459,25 +551,77 @@ internal fun PasswordPage(
                             } else {
                                 Icons.Outlined.Visibility
                             },
-                            contentDescription = if (passwordVisible) "Hide PIN" else "Show PIN",
+                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("password_new_input")
             )
 
+            UniformOutlinedTextField(
+                value = confirmPasswordInput,
+                onValueChange = { raw ->
+                    confirmPasswordInput = raw.take(128)
+                    errorText = null
+                },
+                label = { Text("Confirm password") },
+                placeholder = { Text("Re-enter your app password") },
+                singleLine = true,
+                isError = errorText != null && requirementStatus.isValid && passwordInput != confirmPasswordInput,
+                visualTransformation = if (confirmVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                trailingIcon = {
+                    IconButton(onClick = { confirmVisible = !confirmVisible }) {
+                        Icon(
+                            imageVector = if (confirmVisible) {
+                                Icons.Outlined.VisibilityOff
+                            } else {
+                                Icons.Outlined.Visibility
+                            },
+                            contentDescription = if (confirmVisible) "Hide confirm password" else "Show confirm password",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("password_confirm_input")
+            )
+
+            if (errorText != null) {
+                Text(
+                    text = errorText.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("password_error_text")
+                )
+            }
+
+            PasswordRequirementsChecklist(
+                status = requirementStatus,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
             Text(
                 text = if (hasExistingPin) {
-                    "Enter a new 4-digit PIN to update your Memories lock, then tap Done."
+                    "Enter a new app password to update your app lock, then tap Done."
                 } else {
-                    "Enter a 4-digit PIN to protect your saved Memories tab, then tap Done."
+                    "Create an app password to protect your saved Memories tab, then tap Done."
                 },
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -489,7 +633,7 @@ internal fun PasswordPage(
                     },
                     modifier = Modifier.testTag("password_remove_pin_button")
                 ) {
-                    Text("Remove lock PIN", color = MaterialTheme.colorScheme.error)
+                    Text("Remove app password", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -679,7 +823,7 @@ internal fun PhoneNumberPage(
                         }
                     }
 
-                    OutlinedTextField(
+                    UniformOutlinedTextField(
                         value = numberInput,
                         onValueChange = { raw ->
                             numberInput = raw.filter { it.isDigit() }.take(15)
@@ -789,7 +933,7 @@ internal fun PhoneNumberPage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedTextField(
+                UniformOutlinedTextField(
                     value = otpInput,
                     onValueChange = { value ->
                         otpInput = value.filter { it.isDigit() }.take(6)
@@ -1104,8 +1248,8 @@ internal fun DeactivateAccountFullPage(
                 onClick = onContinueDeactivate,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onBackground
+                    containerColor = Color(0xFF4F4F4E),
+                    contentColor = Color.White
                 ),
                 modifier = Modifier
                     .height(48.dp)
@@ -1160,7 +1304,7 @@ private fun SubPageTopBar(
 }
 
 @Composable
-private fun ConfirmedGreenBadge() {
+internal fun ConfirmedGreenBadge() {
     val bgColor = Color(0xFFDDEDE5)
     val fgColor = Color(0xFF1E6B47)
     Surface(

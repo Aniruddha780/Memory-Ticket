@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,6 +71,7 @@ import coil.compose.SubcomposeAsyncImage
 import com.example.data.local.UserPreferences
 import com.example.ui.TicketSyncState
 import com.example.ui.components.ModernBackIcon
+import com.example.ui.security.TwoFactorAuthStorage
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -165,6 +167,7 @@ internal fun PrivacyAndDataScreen(
                     withContext(Dispatchers.IO) {
                         PersonalInfoStorage.clear(context)
                         AccountContactStorage.clear(context)
+                        TwoFactorAuthStorage.clear(context)
                         deleteDirectoryContents(context.cacheDir)
                         deleteDirectoryContents(context.externalCacheDir)
                         runCatching {
@@ -711,8 +714,8 @@ internal fun DeleteAccountFullPage(
                 onClick = onContinueDelete,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
+                    containerColor = Color(0xFF4F4F4E),
+                    contentColor = Color.White
                 ),
                 modifier = Modifier
                     .height(48.dp)

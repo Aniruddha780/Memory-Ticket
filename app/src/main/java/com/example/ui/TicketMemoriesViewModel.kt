@@ -929,16 +929,16 @@ class TicketMemoriesViewModel(
     }
 
     fun setMemoriesPin(pin: String) {
-        val clean = pin.filter { it.isDigit() }.take(4)
-        if (clean.length != 4) {
-            _toastMessage.value = "Invalid PIN | Please enter exactly 4 digits."
+        val validationError = MemoriesLockHelper.passwordValidationMessage(pin)
+        if (validationError != null) {
+            _toastMessage.value = "Weak Password | $validationError"
             return
         }
         val salt = MemoriesLockHelper.generateSalt()
-        val hash = MemoriesLockHelper.hashPin(clean, salt)
+        val hash = MemoriesLockHelper.hashPin(pin, salt)
         viewModelScope.launch {
             preferencesRepository.setMemoriesPin(salt, hash, enableLock = true)
-            _toastMessage.value = "Privacy Lock Enabled | Your Memories tab is now protected with a PIN."
+            _toastMessage.value = "App Password Saved | Your Memories lock is now protected with your app password."
         }
     }
 

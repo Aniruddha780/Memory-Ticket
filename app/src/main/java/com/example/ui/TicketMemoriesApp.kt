@@ -387,6 +387,7 @@ fun TicketMemoriesApp(
     var deferredDeepLinkTicketId by rememberSaveable { mutableStateOf<Long?>(null) }
     var autoStartScanner by rememberSaveable { mutableStateOf(false) }
     var autoTearVoiceForPreview by rememberSaveable { mutableStateOf(false) }
+    var goHomeOnPreviewBack by rememberSaveable { mutableStateOf(false) }
 
     // Silently restore and enforce the active unlock window with zero in-app timer UI
     LaunchedEffect(Unit) {
@@ -744,6 +745,7 @@ fun TicketMemoriesApp(
             showCreateChoiceSheet = true
             return
         }
+        goHomeOnPreviewBack = false
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -1182,11 +1184,16 @@ fun TicketMemoriesApp(
                             },
                             onShowMessage = viewModel::showToast,
                             onSaveTicket = {
+                                val wasNewTicket = currentDraft.id == 0L
                                 requestSaveDraft {
+                                    goHomeOnPreviewBack = wasNewTicket
                                     navController.navigate(TicketRoutes.PREVIEW)
                                 }
                             },
-                            onPreviewTicket = { navController.navigate(TicketRoutes.PREVIEW) },
+                            onPreviewTicket = {
+                                goHomeOnPreviewBack = false
+                                navController.navigate(TicketRoutes.PREVIEW)
+                            },
                             onBackToTemplates = {
                                 if (!navController.popBackStack(TicketRoutes.TEMPLATES, false)) {
                                     navController.popBackStack()
@@ -1199,8 +1206,16 @@ fun TicketMemoriesApp(
                         TicketPreviewScreen(
                             draft = currentDraft,
                             defaultExportFormat = preferences.defaultExportFormat,
-                            onSave = { requestSaveDraft() },
+                            onSave = {
+                                val wasNewTicket = currentDraft.id == 0L
+                                requestSaveDraft {
+                                    if (wasNewTicket) {
+                                        goHomeOnPreviewBack = true
+                                    }
+                                }
+                            },
                             onEdit = {
+                                goHomeOnPreviewBack = false
                                 navController.navigate(TicketRoutes.EDITOR) {
                                     launchSingleTop = true
                                 }
@@ -1219,7 +1234,17 @@ fun TicketMemoriesApp(
                                 viewModel.removeVoiceNote(persistImmediately = currentDraft.id != 0L)
                             },
                             onShowMessage = viewModel::showToast,
-                            onBack = { navController.popBackStack() },
+                            onBack = {
+                                if (goHomeOnPreviewBack) {
+                                    goHomeOnPreviewBack = false
+                                    navController.navigate(TicketRoutes.HOME) {
+                                        popUpTo(TicketRoutes.HOME) { inclusive = false }
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    navController.popBackStack()
+                                }
+                            },
                             autoTearVoice = autoTearVoiceForPreview,
                             onAutoTearVoiceConsumed = { autoTearVoiceForPreview = false },
                             isSignedIn = currentUserId != null,
@@ -1229,6 +1254,7 @@ fun TicketMemoriesApp(
                             e2eeEngine = e2eeEngine,
                             currentUserId = currentUserId,
                             onSentToConversation = { convo ->
+                                goHomeOnPreviewBack = false
                                 activeConversation = convo
                                 navController.navigate(TicketRoutes.INBOX) {
                                     popUpTo(navController.graph.findStartDestination().id) { saveState = true }

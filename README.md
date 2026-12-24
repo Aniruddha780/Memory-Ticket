@@ -442,6 +442,22 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
 - **Full-Page `Security` & Real-Time `Connected devices` Screens**
   - Upgraded **Security** to a flat text-only Warm Kraft page featuring inline **Learn more** dialogs, **Two-factor authentication** (6-digit OTP verification with master OTP `123456`), live **Log in with Google** toggle, **Connected devices**, and the existing **Memories vault lock** (4-digit PIN & biometrics).
   - Added real-time **Connected devices** backed by owner-only Firestore rules (`/users/{uid}/loginSessions/{deviceId}`), automatically recording each device's **Last accessed** timestamp, approximate **Location** + **IP address**, and **Device type** (Android version), displaying **Current session** for this device and **Revoke access** for other devices signed into the same account.
+- **Profile & Form UI Polish**
+  - Updated **Continue** buttons on **Deactivate your account** and **Delete your account** pages to a neutral charcoal gray (`#4F4F4E`) with white text instead of brownish tones.
+  - Removed the top-left `<` back chevron from the main **Profile (`Your account`)** screen (keeping back chevrons on all sub-pages).
+  - Introduced `UniformOutlinedTextField` so text field borders keep a consistent, balanced `1.25.dp` width when focused instead of thickening.
+- **Full App Password (Replaces 4-Digit PIN)**
+  - Replaced the 4-digit PIN lock with a full **app password** across **Account management → Password**, **Security**, and the **Memories Locked** screen.
+  - Enforces strong password requirements: **at least 8 characters**, **1 uppercase letter**, **1 number**, and **1 special character**—with a live checklist and clear error messages explaining exactly which rules are missing when not met.
+  - Upgraded new password hashing to salted **PBKDF2WithHmacSHA256** while keeping backwards compatibility for any previously saved lock hash.
+- **Full-Page `Two-factor authentication` Hub**
+  - Turning on or tapping **Two-factor authentication** inside **Security** now opens a dedicated flat Warm Kraft page containing **Email**, **Phone number**, **Passkey**, and **Google Authenticator**.
+  - **Email & Phone number**: toggle 2FA codes and security notifications on/off, add or change via the same OTP (`123456`) verification pages used in **Account management**, or remove with confirmation.
+  - **Passkey**: create and manage device-bound passkeys backed by **AndroidKeyStore EC P-256** keys verified through your phone's screen lock, fingerprint, or face.
+  - **Google Authenticator (TOTP)**: added a 4-step setup wizard that opens/links Google Authenticator, generates a unique Base32 key with a **real scannable ZXing QR code**, copyable setup key, and direct `otpauth://` launch button, and verifies the live 6-digit **RFC 6238 TOTP** code.
+- **Post-Creation Navigation & Profile Grouping**
+  - After successfully saving a brand-new ticket, pressing the top-left `<` button or system Back on its preview now takes you directly to **Home** instead of returning to the editor (existing tickets opened from Memories or elsewhere still go back to the previous page).
+  - Separated **Archived tickets** and **Recycle bin** into their own **Archive & bin** group on the **Profile (`Your account`)** screen alongside **Settings**, **Login**, and **Support**.
 
 
 ---

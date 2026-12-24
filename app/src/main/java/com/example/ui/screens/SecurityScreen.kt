@@ -31,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.UserPreferences
 import com.example.data.remote.ConnectedDeviceSession
 import com.example.data.remote.ConnectedDevicesRepository
+import com.example.ui.components.UniformOutlinedTextField
 import com.example.data.remote.SecurityDevicePrefs
 import com.example.ui.components.ModernBackIcon
 import com.google.firebase.Firebase
@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
 
 private enum class SecuritySubPage {
     MAIN,
+    TWO_FACTOR,
     CONNECTED_DEVICES
 }
 
@@ -85,6 +86,7 @@ internal fun SecurityScreen(
     onUpdateMemoriesUseBiometrics: (Boolean) -> Unit,
     onRequestSetPin: () -> Unit,
     onClearMemoriesLock: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -92,20 +94,39 @@ internal fun SecurityScreen(
     val context = LocalContext.current
     var subPage by remember { mutableStateOf(SecuritySubPage.MAIN) }
     var twoFactorEnabled by remember { mutableStateOf(SecurityDevicePrefs.isTwoFactorEnabled(context)) }
-    var showTwoFactorOtpDialog by remember { mutableStateOf(false) }
-    var twoFactorOtpInput by remember { mutableStateOf("") }
-    var twoFactorOtpError by remember { mutableStateOf<String?>(null) }
     var showDisconnectGoogleDialog by remember { mutableStateOf(false) }
     var learnMoreTopic by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    if (subPage == SecuritySubPage.CONNECTED_DEVICES) {
-        ConnectedDevicesPage(
-            isSignedIn = isSignedIn,
-            onShowMessage = onShowMessage,
-            onBack = { subPage = SecuritySubPage.MAIN },
-            modifier = modifier
-        )
-        return
+    when (subPage) {
+        SecuritySubPage.TWO_FACTOR -> {
+            TwoFactorAuthScreen(
+                isSignedIn = isSignedIn,
+                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                onStateChanged = { enabled ->
+                    twoFactorEnabled = enabled
+                    SecurityDevicePrefs.setTwoFactorEnabled(context, enabled)
+                },
+                onShowMessage = onShowMessage,
+                onBack = {
+                    twoFactorEnabled = SecurityDevicePrefs.isTwoFactorEnabled(context)
+                    subPage = SecuritySubPage.MAIN
+                },
+                modifier = modifier
+            )
+            return
+        }
+
+        SecuritySubPage.CONNECTED_DEVICES -> {
+            ConnectedDevicesPage(
+                isSignedIn = isSignedIn,
+                onShowMessage = onShowMessage,
+                onBack = { subPage = SecuritySubPage.MAIN },
+                modifier = modifier
+            )
+            return
+        }
+
+        SecuritySubPage.MAIN -> Unit
     }
 
     BackHandler(onBack = onBack)
@@ -135,7 +156,7 @@ internal fun SecurityScreen(
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     onLinkClick = {
                         learnMoreTopic = "Account Security" to
-                            "Protect your Ticket Memories account by reviewing connected devices logged into your account, enabling two-factor verification, and locking your saved Memories tab with a 4-digit PIN or biometrics."
+                            "Protect your Ticket Memories account by reviewing connected devices logged into your account, enabling two-factor verification, and locking your saved Memories tab with an app password or biometrics."
                     }
                 )
             }
@@ -145,18 +166,9 @@ internal fun SecurityScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            if (!twoFactorEnabled) {
-                                twoFactorOtpInput = ""
-                                twoFactorOtpError = null
-                                showTwoFactorOtpDialog = true
-                            } else {
-                                twoFactorEnabled = false
-                                SecurityDevicePrefs.setTwoFactorEnabled(context, false)
-                                onShowMessage("Two-Factor Off | Extra verification code check disabled.")
-                            }
-                        }
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .clickable { subPage = SecuritySubPage.TWO_FACTOR }
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .testTag("security_two_factor_row"),
                     verticalAlignment = Alignment.Top
                 ) {
                     Column(
@@ -172,11 +184,11 @@ internal fun SecurityScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         SecurityLinkedText(
-                            body = "This makes your account extra secure. Along with your password, you'll need to enter a verification code when confirming changes. ",
+                            body = "This makes your account extra secure. Choose Email, Phone number, Passkey, or Google Authenticator. ",
                             linkLabel = "Learn more",
                             onLinkClick = {
                                 learnMoreTopic = "Two-factor authentication" to
-                                    "When enabled, Ticket Memories requires an extra 6-digit verification code step for sensitive account security actions."
+                                    "Turn on email notifications, SMS codes, device passkeys, or Google Authenticator (TOTP) to protect your Ticket Memories account."
                             }
                         )
                     }
@@ -185,13 +197,11 @@ internal fun SecurityScreen(
                         checked = twoFactorEnabled,
                         onCheckedChange = { checked ->
                             if (checked) {
-                                twoFactorOtpInput = ""
-                                twoFactorOtpError = null
-                                showTwoFactorOtpDialog = true
+                                subPage = SecuritySubPage.TWO_FACTOR
                             } else {
                                 twoFactorEnabled = false
                                 SecurityDevicePrefs.setTwoFactorEnabled(context, false)
-                                onShowMessage("Two-Factor Off | Extra verification code check disabled.")
+                                onShowMessage("Two-Factor Off | Extra verification checks paused.")
                             }
                         },
                         colors = SwitchDefaults.colors(
@@ -311,9 +321,9 @@ internal fun SecurityScreen(
                         )
                         Text(
                             text = if (preferences.hasMemoriesPin) {
-                                "Require PIN${if (preferences.memoriesUseBiometrics && biometricsSupported) " or biometrics" else ""} to open saved tickets."
+                                "Require password${if (preferences.memoriesUseBiometrics && biometricsSupported) " or biometrics" else ""} to open saved tickets."
                             } else {
-                                "Set a 4-digit PIN to protect your saved tickets."
+                                "Set an app password to protect your saved tickets."
                             },
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -356,7 +366,7 @@ internal fun SecurityScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Use device biometrics before falling back to PIN.",
+                                text = "Use device biometrics before falling back to password.",
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -383,7 +393,7 @@ internal fun SecurityScreen(
                         onClick = onRequestSetPin,
                         modifier = Modifier.testTag("profile_set_pin_button")
                     ) {
-                        Text(if (preferences.hasMemoriesPin) "Change PIN" else "Set 4-digit PIN")
+                        Text(if (preferences.hasMemoriesPin) "Change password" else "Set password")
                     }
                     if (preferences.hasMemoriesPin) {
                         TextButton(onClick = onClearMemoriesLock) {
@@ -395,55 +405,6 @@ internal fun SecurityScreen(
         }
     }
 
-    if (showTwoFactorOtpDialog) {
-        AlertDialog(
-            onDismissRequest = { showTwoFactorOtpDialog = false },
-            title = { Text("Verify to enable 2FA", style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Enter the 6-digit verification code to turn on two-factor authentication.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = twoFactorOtpInput,
-                        onValueChange = { raw ->
-                            twoFactorOtpInput = raw.filter { it.isDigit() }.take(6)
-                            twoFactorOtpError = null
-                        },
-                        label = { Text("6-digit verification code") },
-                        singleLine = true,
-                        isError = twoFactorOtpError != null,
-                        supportingText = twoFactorOtpError?.let { msg -> { Text(msg) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("two_factor_otp_input")
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = twoFactorOtpInput.length == 6,
-                    onClick = {
-                        if (twoFactorOtpInput == MASTER_VERIFICATION_OTP) {
-                            twoFactorEnabled = true
-                            SecurityDevicePrefs.setTwoFactorEnabled(context, true)
-                            showTwoFactorOtpDialog = false
-                            onShowMessage("Two-Factor Enabled | Your account is now protected with 2FA.")
-                        } else {
-                            twoFactorOtpError = "Invalid verification code. Please try again."
-                        }
-                    },
-                    modifier = Modifier.testTag("two_factor_verify_button")
-                ) { Text("Verify") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTwoFactorOtpDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
 
     if (showDisconnectGoogleDialog) {
         AlertDialog(
@@ -705,7 +666,7 @@ private fun ConnectedDeviceRow(
 }
 
 @Composable
-private fun SecurityTopBar(
+internal fun SecurityTopBar(
     title: String,
     backTestTag: String,
     onBack: () -> Unit
