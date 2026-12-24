@@ -509,9 +509,9 @@ fun TicketMemoriesApp(
         }
     }
 
-    // Handle incoming shareable chat invite links (HTTPS or ticketmemories://chat/{inviteCode})
-    // Opens Messages and shows a Join confirmation dialog instead of auto-joining silently.
-    LaunchedEffect(pendingChatInviteCode, hasAcceptedTerms, currentUserId) {
+    // Handle incoming shareable chat invite links (HTTPS, ticketmemories://chat/{inviteCode}, or ACTION_SEND)
+    // Automatically starts and opens the 1:1 chat directly, replacing the old paste-link bar.
+    LaunchedEffect(pendingChatInviteCode, hasAcceptedTerms, currentUserId, e2eeEngine) {
         val inviteCode = pendingChatInviteCode ?: return@LaunchedEffect
         if (!hasAcceptedTerms) return@LaunchedEffect
         navController.navigate(TicketRoutes.INBOX) {
@@ -520,13 +520,26 @@ fun TicketMemoriesApp(
             restoreState = true
         }
         if (currentUserId == null) {
-            viewModel.showToast("Sign in to accept this chat invite link.")
+            viewModel.showToast("Sign in to open this chat invite link.")
             return@LaunchedEffect
         }
+        val engine = e2eeEngine ?: return@LaunchedEffect
         onClearPendingChatInviteCode()
         chatRepository.previewInvite(inviteCode)
-            .onSuccess { preview ->
-                pendingChatInviteDialog = preview
+            .onSuccess { invite ->
+                engine.startDirectConversation(
+                    peerUid = invite.creatorUid,
+                    peerName = invite.creatorName,
+                    peerPhotoUrl = invite.creatorPhotoUrl
+                ).onSuccess { convo ->
+                    chatRepository.notifyInviteAccepted(invite, effectiveUserName, convo.id)
+                    activeConversation = convo
+                    navController.navigate(TicketRoutes.CHAT) {
+                        launchSingleTop = true
+                    }
+                }.onFailure { err ->
+                    viewModel.showToast(err.message ?: "Could not open chat.")
+                }
             }
             .onFailure { err ->
                 viewModel.showToast(err.message ?: "That chat invite link is invalid or expired.")
@@ -1062,6 +1075,7 @@ fun TicketMemoriesApp(
                             onUpdateAnniversaryReminders = viewModel::updateAnniversaryReminders,
                             onOpenWrapped = { showWrappedDialog = true },
                             onShowMessage = viewModel::showToast,
+                            onBack = { navController.popBackStack() },
                             onSignOut = {
                                 onSignOut()
                                 navController.navigate(TicketRoutes.HOME) {

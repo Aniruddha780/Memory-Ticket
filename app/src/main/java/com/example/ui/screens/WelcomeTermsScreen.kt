@@ -296,7 +296,7 @@ private fun LegalLinksText(
 }
 
 @Composable
-private fun LegalDocumentPage(
+internal fun LegalDocumentPage(
     document: LegalDocumentType,
     onBack: () -> Unit
 ) {

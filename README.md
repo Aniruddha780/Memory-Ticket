@@ -416,6 +416,14 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Improved link parsing so pasted links work with or without `https://`, inside full shared messages, or as bare invite codes, and ensured each signed-in user's personal invite link is registered right on sign-in.
 - **Home Screen Widget Cleanup**
   - Removed the secondary home-screen widgets (**Quick Actions**, **On This Day**, and **Event Countdown**) and their unused assets and **Profile** entries, keeping only the app's main **Favorite Ticket** widget.
+- **3D HD Share App Icons**
+  - Upgraded all direct-share app buttons (**Copy link**, **Telegram**, **WhatsApp**, **Messages**, **Messenger**, **Instagram**, **Gmail**, **Facebook**, and **More**) inside **Invite your friends** to crisp, high-resolution 3D glossy latest app logos with uniform `56.dp` sizing, soft drop shadows, and single-line labels.
+- **Direct Clickable Invite Links & Cleaner Sheets**
+  - Switched shared invite messages to clean clickable **`https://.../chat/{code}`** app links (with `android:autoVerify="true"` and fallback support for `ticketmemories://chat/{code}` and Android Share Sheet `ACTION_SEND`).
+  - Opening an invite link now immediately starts and opens the 1:1 chat directly once signed in, replacing the confirmation dialog and eliminating the need to paste codes.
+  - Removed the **Paste a friend's link to chat** input bar from both **Invite your friends** and **New message** for a cleaner look.
+- **Minimal Text-Only Profile Page (`Your account`)**
+  - Redesigned the **Profile** screen into a clean flat text-only **Your account** layout with no cards, no borders, and no leading icons—featuring your profile row (`View profile`), **Settings**, **Login**, and **Support** text rows with trailing `>` chevrons, with every option opening its real in-app controls or legal pages.
 
 
 ---

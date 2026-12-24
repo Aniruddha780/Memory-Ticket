@@ -185,7 +185,7 @@ class ChatRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUid()
             val code = buildPersonalInviteCode(uid)
-            val link = buildAppSchemeInviteLink(code)
+            val link = buildInviteDeepLink(code)
             val ref = db.collection("chatInvites").document(code)
             val existing = ref.get().await()
             if (existing.exists()) {
@@ -699,7 +699,7 @@ class ChatRepository(private val db: FirebaseFirestore) {
 
         fun buildPersonalInviteLink(uid: String): String {
             val code = buildPersonalInviteCode(uid)
-            return if (code.isEmpty()) "" else buildAppSchemeInviteLink(code)
+            return if (code.isEmpty()) "" else buildInviteDeepLink(code)
         }
 
         fun buildInviteDeepLink(inviteCode: String): String = "$INVITE_BASE_URL$inviteCode"
@@ -708,12 +708,8 @@ class ChatRepository(private val db: FirebaseFirestore) {
 
         fun buildInviteShareText(inviteLink: String): String {
             val code = extractInviteCode(inviteLink)
-            val directLink = if (!code.isNullOrBlank()) buildAppSchemeInviteLink(code) else inviteLink
-            return if (!code.isNullOrBlank()) {
-                "Add me on Ticket Memories to chat:\n$directLink\n\nCode (paste in Inbox → Invite):\n$code"
-            } else {
-                "Add me on Ticket Memories to chat:\n$directLink"
-            }
+            val clickableLink = if (!code.isNullOrBlank()) buildInviteDeepLink(code) else inviteLink
+            return "Add me on Ticket Memories to chat:\n$clickableLink"
         }
 
         fun extractInviteCodeFromText(raw: String): String? {

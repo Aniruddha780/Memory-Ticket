@@ -112,7 +112,6 @@ fun ChatInboxScreen(
     var showInviteContactsSearch by remember { mutableStateOf(false) }
     var showAllActivity by remember { mutableStateOf(false) }
     var showAllMessages by remember { mutableStateOf(false) }
-    var isJoiningByLink by remember { mutableStateOf(false) }
 
     val contactPrefs = remember(context) {
         context.getSharedPreferences("tm_contact_discovery", Context.MODE_PRIVATE)
@@ -199,33 +198,6 @@ fun ChatInboxScreen(
                     suggestedPeople = it
                 }
                 isSearchingDirectory = false
-            }
-        }
-    }
-
-    val joinByInviteLink: (String) -> Unit = { rawInput ->
-        if (!isJoiningByLink && e2eeEngine != null) {
-            isJoiningByLink = true
-            scope.launch {
-                chatRepository.previewInvite(rawInput)
-                    .onSuccess { invite ->
-                        e2eeEngine.startDirectConversation(
-                            peerUid = invite.creatorUid,
-                            peerName = invite.creatorName,
-                            peerPhotoUrl = invite.creatorPhotoUrl
-                        ).onSuccess { convo ->
-                            chatRepository.notifyInviteAccepted(invite, currentUserName, convo.id)
-                            showInviteDialog = false
-                            showPeopleDialog = false
-                            onOpenConversation(convo)
-                        }.onFailure { err ->
-                            onShowMessage(err.message ?: "Could not open chat.")
-                        }
-                    }
-                    .onFailure { err ->
-                        onShowMessage(err.message ?: "That invite link is invalid or not found.")
-                    }
-                isJoiningByLink = false
             }
         }
     }
@@ -395,7 +367,6 @@ fun ChatInboxScreen(
             directoryUsers = directoryResults,
             isLoadingUsers = isSearchingDirectory,
             inviteLink = personalInviteLink,
-            isJoiningByLink = isJoiningByLink,
             onSearchQueryChange = { query ->
                 scope.launch {
                     isSearchingDirectory = true
@@ -420,7 +391,6 @@ fun ChatInboxScreen(
                     fallbackTitle = "Invite ${contact.displayName}"
                 )
             },
-            onJoinByLink = joinByInviteLink,
             onLoadContactMatches = { hashes ->
                 e2eeEngine.findContactsOnApp(hashes).getOrDefault(emptyList())
             },
@@ -435,7 +405,6 @@ fun ChatInboxScreen(
             userPhotoUrl = currentUserPhotoUrl,
             inviteLink = personalInviteLink,
             quickSharePeople = quickSharePeople,
-            isJoiningByLink = isJoiningByLink,
             onCopyLink = { link ->
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Invite Link", link))
@@ -449,7 +418,6 @@ fun ChatInboxScreen(
                 showInviteDialog = false
                 showInviteContactsSearch = true
             },
-            onJoinByLink = joinByInviteLink,
             onDismiss = { showInviteDialog = false }
         )
     }

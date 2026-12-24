@@ -1,8 +1,6 @@
 package com.example.ui.components
 
 import android.Manifest
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -26,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
@@ -77,13 +74,11 @@ fun NewMessageComposeSheet(
     directoryUsers: List<DirectoryUser>,
     isLoadingUsers: Boolean,
     inviteLink: String,
-    isJoiningByLink: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onSelectPerson: (DirectoryUser) -> Unit,
     onCopyInviteLink: (String) -> Unit,
     onShareInviteLink: (String) -> Unit,
     onInviteContact: (DeviceContactSuggestion) -> Unit,
-    onJoinByLink: (String) -> Unit,
     onDismiss: () -> Unit,
     onLoadContactMatches: suspend (Set<String>) -> List<DirectoryUser> = { emptyList() }
 ) {
@@ -92,7 +87,6 @@ fun NewMessageComposeSheet(
 
     var searchText by remember { mutableStateOf("") }
     var selectedUser by remember { mutableStateOf<DirectoryUser?>(null) }
-    var pasteInput by remember { mutableStateOf("") }
 
     var hasContactsPermission by remember {
         mutableStateOf(DeviceContactsHelper.hasReadContactsPermission(context))
@@ -404,77 +398,6 @@ fun NewMessageComposeSheet(
                                     tint = ChatPalette.PrimaryBrown,
                                     modifier = Modifier.size(20.dp)
                                 )
-                            }
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Text(
-                            text = "Paste a friend's link to chat",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = ChatPalette.PrimaryBrown,
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = pasteInput,
-                                onValueChange = { pasteInput = it },
-                                placeholder = {
-                                    Text("Paste invite link", color = ChatPalette.MutedBrown, fontSize = 14.sp)
-                                },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = {
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
-                                            if (clip.isNotEmpty()) {
-                                                pasteInput = clip
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("compose_clipboard_paste_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ContentPaste,
-                                            contentDescription = "Paste from clipboard",
-                                            tint = ChatPalette.SecondaryBrown,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(50),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = ChatPalette.PrimaryBrown,
-                                    unfocusedBorderColor = ChatPalette.SubtleBorder,
-                                    focusedContainerColor = ChatPalette.CardCream,
-                                    unfocusedContainerColor = ChatPalette.CardCream,
-                                    focusedTextColor = ChatPalette.PrimaryBrown,
-                                    unfocusedTextColor = ChatPalette.PrimaryBrown
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("compose_paste_invite_input")
-                            )
-                            Button(
-                                enabled = !isJoiningByLink && pasteInput.isNotBlank(),
-                                onClick = { onJoinByLink(pasteInput.trim()) },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ChatPalette.PrimaryBrown,
-                                    contentColor = ChatPalette.Background
-                                ),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("compose_join_invite_button")
-                            ) {
-                                Text(if (isJoiningByLink) "…" else "Chat")
                             }
                         }
                     }
