@@ -94,22 +94,27 @@ class MainActivity : FragmentActivity() {
             intent.removeExtra(QuickActionsWidgetProvider.EXTRA_WIDGET_ACTION)
         }
         val uri = intent?.data
-        if (uri != null &&
-            intent.action == Intent.ACTION_VIEW &&
-            uri.scheme.equals("ticketmemories", ignoreCase = true)
-        ) {
+        if (uri != null && intent.action == Intent.ACTION_VIEW) {
+            val scheme = uri.scheme?.lowercase().orEmpty()
             when {
-                uri.host.equals("gift", ignoreCase = true) -> {
+                scheme == "ticketmemories" && uri.host.equals("gift", ignoreCase = true) -> {
                     val rawGiftId = uri.pathSegments.firstOrNull()?.trim()
                     if (!rawGiftId.isNullOrBlank()) {
                         pendingGiftId.value = rawGiftId
                         intent.data = null
                     }
                 }
-                uri.host.equals("chat", ignoreCase = true) -> {
+                scheme == "ticketmemories" && uri.host.equals("chat", ignoreCase = true) -> {
                     val rawInviteCode = uri.pathSegments.firstOrNull()?.trim()
                     if (!rawInviteCode.isNullOrBlank()) {
                         pendingChatInviteCode.value = rawInviteCode
+                        intent.data = null
+                    }
+                }
+                scheme == "https" || scheme == "http" -> {
+                    val extractedInvite = com.example.data.remote.ChatRepository.extractInviteCodeFromText(uri.toString())
+                    if (!extractedInvite.isNullOrBlank()) {
+                        pendingChatInviteCode.value = extractedInvite
                         intent.data = null
                     }
                 }
@@ -128,10 +133,7 @@ class MainActivity : FragmentActivity() {
             intent.removeExtra(Intent.EXTRA_SUBJECT)
             intent.action = null
             if (combined.isNotBlank()) {
-                val chatInviteMatch = Regex("""ticketmemories://chat/([A-Za-z0-9_\-]+)""", RegexOption.IGNORE_CASE)
-                    .find(combined)
-                    ?.groupValues
-                    ?.getOrNull(1)
+                val chatInviteMatch = com.example.data.remote.ChatRepository.extractInviteCodeFromText(combined)
                 val giftMatch = Regex("""ticketmemories://gift/([A-Za-z0-9_\-]+)""", RegexOption.IGNORE_CASE)
                     .find(combined)
                     ?.groupValues

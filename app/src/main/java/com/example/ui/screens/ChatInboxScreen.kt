@@ -29,17 +29,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,8 +77,8 @@ import com.example.data.remote.ChatRepository
 import com.example.ui.components.BlockedUsersDialog
 import com.example.ui.components.ChatAvatar
 import com.example.ui.components.ChatPalette
-import com.example.ui.components.KeySecurityAndBackupDialog
-import com.example.ui.components.NewGroupChatDialog
+import com.example.ui.components.InviteLinkDialog
+import com.example.ui.components.NewMessageComposeSheet
 import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.theme.CourierPrimeFamily
 import kotlinx.coroutines.delay
@@ -110,9 +108,10 @@ fun ChatInboxScreen(
     var directoryResults by remember { mutableStateOf<List<DirectoryUser>>(emptyList()) }
     var isSearchingDirectory by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var showNewGroupDialog by remember { mutableStateOf(false) }
-    var isCreatingGroup by remember { mutableStateOf(false) }
-    var showKeyBackupDialog by remember { mutableStateOf(false) }
+    var showPeopleDialog by remember { mutableStateOf(false) }
+    var showInviteDialog by remember { mutableStateOf(false) }
+    var createdInviteLink by remember { mutableStateOf<String?>(null) }
+    var isJoiningByLink by remember { mutableStateOf(false) }
     var showBlockedDialog by remember { mutableStateOf(false) }
     var isCreatingInvite by remember { mutableStateOf(false) }
 
@@ -120,12 +119,6 @@ fun ChatInboxScreen(
     val conversations by (conversationsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList<LocalConversationEntity>()) })
 
-    val isOnline by (e2eeEngine?.isOnline?.collectAsStateWithLifecycle()
-        ?: remember { mutableStateOf(true) })
-    val syncStatus by (e2eeEngine?.syncStatus?.collectAsStateWithLifecycle()
-        ?: remember { mutableStateOf("Encrypted locally") })
-    val pendingCount by (e2eeEngine?.observePendingOutgoingCount()?.collectAsStateWithLifecycle(initialValue = 0)
-        ?: remember { mutableStateOf(0) })
     val blockedUids by (e2eeEngine?.blockedUids?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(emptySet<String>()) })
 
@@ -188,61 +181,38 @@ fun ChatInboxScreen(
                         .padding(start = if (showBackButton) 4.dp else 8.dp)
                 ) {
                     Text(
-                        text = "Letters & Chat",
+                        text = "Messages",
                         style = MaterialTheme.typography.headlineMedium,
                         color = ChatPalette.PrimaryBrown,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (currentUserId != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (isOnline) Icons.Outlined.Lock else Icons.Outlined.WifiOff,
-                                contentDescription = null,
-                                tint = if (isOnline) ChatPalette.VerifiedSage else ChatPalette.WarningTerracotta,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (pendingCount > 0) "$syncStatus · $pendingCount queued" else syncStatus,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ChatPalette.SecondaryBrown,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
                 }
 
                 if (currentUserId != null && e2eeEngine != null) {
                     IconButton(
                         onClick = {
-                            if (!isCreatingInvite) {
+                            showPeopleDialog = true
+                            scope.launch {
+                                isSearchingDirectory = true
+                                e2eeEngine.searchUsers("").onSuccess { directoryResults = it }
+                                isSearchingDirectory = false
+                            }
+                            if (createdInviteLink.isNullOrBlank() && !isCreatingInvite) {
                                 isCreatingInvite = true
                                 scope.launch {
                                     chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
-                                        .onSuccess { inviteLink ->
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("Invite Link", inviteLink))
-                                            val share = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(
-                                                    Intent.EXTRA_TEXT,
-                                                    "Join me in encrypted chat on Ticket Memories: $inviteLink"
-                                                )
-                                            }
-                                            context.startActivity(Intent.createChooser(share, "Share Invite Link"))
-                                        }
+                                        .onSuccess { createdInviteLink = it }
                                         .onFailure { onShowMessage("Could not create invite link right now.") }
                                     isCreatingInvite = false
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("inbox_invite_button")
+                        modifier = Modifier.testTag("inbox_compose_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Link,
-                            contentDescription = "Share chat invite link",
+                            imageVector = Icons.Outlined.BorderColor,
+                            contentDescription = "New message, invite link & contacts",
                             tint = ChatPalette.PrimaryBrown
                         )
                     }
@@ -263,27 +233,6 @@ fun ChatInboxScreen(
                             onDismissRequest = { showOverflowMenu = false },
                             containerColor = ChatPalette.Background
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("New encrypted group", color = ChatPalette.PrimaryBrown) },
-                                leadingIcon = { Icon(Icons.Outlined.GroupAdd, contentDescription = null, tint = ChatPalette.PrimaryBrown) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    scope.launch {
-                                        e2eeEngine.searchUsers("").onSuccess { directoryResults = it }
-                                        showNewGroupDialog = true
-                                    }
-                                },
-                                modifier = Modifier.testTag("menu_new_group")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Encryption keys & backup", color = ChatPalette.PrimaryBrown) },
-                                leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null, tint = ChatPalette.PrimaryBrown) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showKeyBackupDialog = true
-                                },
-                                modifier = Modifier.testTag("menu_key_backup")
-                            )
                             DropdownMenuItem(
                                 text = { Text("Blocked users (${blockedUids.size})", color = ChatPalette.PrimaryBrown) },
                                 leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null, tint = ChatPalette.PrimaryBrown) },
@@ -306,7 +255,7 @@ fun ChatInboxScreen(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = {
-                        Text("Search chats or find friends…", color = ChatPalette.MutedBrown, fontSize = 14.sp)
+                        Text("Search people or chats…", color = ChatPalette.MutedBrown, fontSize = 14.sp)
                     },
                     leadingIcon = {
                         Icon(Icons.Outlined.Search, contentDescription = null, tint = ChatPalette.SecondaryBrown)
@@ -334,37 +283,6 @@ fun ChatInboxScreen(
                         .padding(horizontal = 16.dp)
                         .testTag("inbox_search_input")
                 )
-
-                Spacer(Modifier.height(10.dp))
-
-                // Signal E2EE status pill
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = ChatPalette.CardCream,
-                    border = BorderStroke(1.dp, ChatPalette.SoftDivider),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Shield,
-                            contentDescription = null,
-                            tint = ChatPalette.VerifiedSage,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Secured with Signal Protocol (PQXDH + Double Ratchet). Messages stay only on your devices after delivery.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ChatPalette.SecondaryBrown,
-                            lineHeight = 15.sp
-                        )
-                    }
-                }
 
                 Spacer(Modifier.height(10.dp))
 
@@ -430,10 +348,24 @@ fun ChatInboxScreen(
                     if (filteredConversations.isEmpty()) {
                         item {
                             EmptyInboxCard(
-                                onNewGroup = {
+                                onFindPeople = {
+                                    showPeopleDialog = true
                                     scope.launch {
+                                        isSearchingDirectory = true
                                         e2eeEngine.searchUsers("").onSuccess { directoryResults = it }
-                                        showNewGroupDialog = true
+                                        isSearchingDirectory = false
+                                    }
+                                },
+                                onInviteByLink = {
+                                    showInviteDialog = true
+                                    if (createdInviteLink.isNullOrBlank() && !isCreatingInvite) {
+                                        isCreatingInvite = true
+                                        scope.launch {
+                                            chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
+                                                .onSuccess { createdInviteLink = it }
+                                                .onFailure { onShowMessage("Could not create invite link right now.") }
+                                            isCreatingInvite = false
+                                        }
                                     }
                                 }
                             )
@@ -450,13 +382,15 @@ fun ChatInboxScreen(
             }
         }
 
-        // New Encrypted Group FAB
+        // Pinterest-style New People Chat FAB
         if (currentUserId != null && e2eeEngine != null) {
             FloatingActionButton(
                 onClick = {
+                    showPeopleDialog = true
                     scope.launch {
+                        isSearchingDirectory = true
                         e2eeEngine.searchUsers("").onSuccess { directoryResults = it }
-                        showNewGroupDialog = true
+                        isSearchingDirectory = false
                     }
                 },
                 containerColor = ChatPalette.PrimaryBrown,
@@ -465,39 +399,152 @@ fun ChatInboxScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 20.dp, bottom = 96.dp)
-                    .testTag("inbox_new_group_fab")
+                    .testTag("inbox_new_message_fab")
             ) {
-                Icon(Icons.Outlined.GroupAdd, contentDescription = "Start new encrypted group")
+                Icon(Icons.Outlined.PersonAdd, contentDescription = "Message people")
             }
         }
     }
 
-    if (showNewGroupDialog && e2eeEngine != null) {
-        NewGroupChatDialog(
-            directoryUsers = directoryResults,
-            isCreating = isCreatingGroup,
-            onCreate = { title, members ->
-                isCreatingGroup = true
-                scope.launch {
-                    e2eeEngine.createGroup(title, members)
-                        .onSuccess { conv ->
-                            showNewGroupDialog = false
-                            onOpenConversation(conv)
+    val joinByInviteLink: (String) -> Unit = { rawInput ->
+        if (!isJoiningByLink && e2eeEngine != null) {
+            isJoiningByLink = true
+            scope.launch {
+                chatRepository.previewInvite(rawInput)
+                    .onSuccess { invite ->
+                        e2eeEngine.startDirectConversation(
+                            peerUid = invite.creatorUid,
+                            peerName = invite.creatorName,
+                            peerPhotoUrl = invite.creatorPhotoUrl
+                        ).onSuccess { convo ->
+                            chatRepository.notifyInviteAccepted(invite, currentUserName, convo.id)
+                            showInviteDialog = false
+                            showPeopleDialog = false
+                            onOpenConversation(convo)
+                        }.onFailure { err ->
+                            onShowMessage(err.message ?: "Could not open chat.")
                         }
-                        .onFailure { onShowMessage(it.message ?: "Could not create group.") }
-                    isCreatingGroup = false
+                    }
+                    .onFailure { err ->
+                        onShowMessage(err.message ?: "That invite link is invalid or expired.")
+                    }
+                isJoiningByLink = false
+            }
+        }
+    }
+
+    if (showPeopleDialog && e2eeEngine != null) {
+        val shareInviteLinkAction: (String) -> Unit = { link ->
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, ChatRepository.buildInviteShareText(link))
+            }
+            context.startActivity(Intent.createChooser(share, "Share Invite Link"))
+        }
+        val ensureInviteLinkAction: () -> Unit = {
+            if (!isCreatingInvite) {
+                isCreatingInvite = true
+                scope.launch {
+                    chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
+                        .onSuccess { createdInviteLink = it }
+                        .onFailure { onShowMessage("Could not create invite link right now.") }
+                    isCreatingInvite = false
+                }
+            }
+        }
+        NewMessageComposeSheet(
+            directoryUsers = directoryResults,
+            isLoadingUsers = isSearchingDirectory,
+            inviteLink = createdInviteLink,
+            isCreatingInviteLink = isCreatingInvite,
+            isJoiningByLink = isJoiningByLink,
+            onSearchQueryChange = { query ->
+                scope.launch {
+                    isSearchingDirectory = true
+                    e2eeEngine.searchUsers(query.trim())
+                        .onSuccess { directoryResults = it }
+                    isSearchingDirectory = false
                 }
             },
-            onDismiss = { showNewGroupDialog = false }
+            onSelectPerson = { user ->
+                scope.launch {
+                    e2eeEngine.startDirectConversation(user.userId, user.displayName, user.photoUrl)
+                        .onSuccess { conv ->
+                            showPeopleDialog = false
+                            onOpenConversation(conv)
+                        }
+                        .onFailure { onShowMessage(it.message ?: "Could not open chat.") }
+                }
+            },
+            onRetryCreateInvite = ensureInviteLinkAction,
+            onCopyInviteLink = { link ->
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Invite Link", link))
+                onShowMessage("Copied | Invite link copied to clipboard.")
+            },
+            onShareInviteLink = shareInviteLinkAction,
+            onInviteContact = { contact ->
+                val existing = createdInviteLink
+                if (!existing.isNullOrBlank()) {
+                    val text = "Hey ${contact.displayName}! ${ChatRepository.buildInviteShareText(existing)}"
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(Intent.createChooser(share, "Invite ${contact.displayName}"))
+                } else if (!isCreatingInvite) {
+                    isCreatingInvite = true
+                    scope.launch {
+                        chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
+                            .onSuccess { link ->
+                                createdInviteLink = link
+                                val text = "Hey ${contact.displayName}! ${ChatRepository.buildInviteShareText(link)}"
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                context.startActivity(Intent.createChooser(share, "Invite ${contact.displayName}"))
+                            }
+                            .onFailure { onShowMessage("Could not create invite link right now.") }
+                        isCreatingInvite = false
+                    }
+                }
+            },
+            onJoinByLink = joinByInviteLink,
+            onDismiss = { showPeopleDialog = false }
         )
     }
 
-    if (showKeyBackupDialog && e2eeEngine != null) {
-        KeySecurityAndBackupDialog(
-            onExportBackup = { pass, cb -> scope.launch { cb(e2eeEngine.exportEncryptedBackup(pass)) } },
-            onImportBackup = { json, pass, cb -> scope.launch { cb(e2eeEngine.importEncryptedBackup(json, pass)) } },
-            onRotateKeys = { cb -> scope.launch { cb(e2eeEngine.rotateSignedPreKeyNow()) } },
-            onDismiss = { showKeyBackupDialog = false }
+    if (showInviteDialog && e2eeEngine != null) {
+        InviteLinkDialog(
+            inviteLink = createdInviteLink,
+            isCreatingLink = isCreatingInvite,
+            isJoining = isJoiningByLink,
+            onRetryCreate = {
+                if (!isCreatingInvite) {
+                    isCreatingInvite = true
+                    scope.launch {
+                        chatRepository.createInviteLink(currentUserName, currentUserPhotoUrl)
+                            .onSuccess { createdInviteLink = it }
+                            .onFailure { onShowMessage("Could not create invite link right now.") }
+                        isCreatingInvite = false
+                    }
+                }
+            },
+            onCopyLink = { link ->
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Invite Link", link))
+                onShowMessage("Copied | Invite link copied to clipboard.")
+            },
+            onShareLink = { link ->
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, ChatRepository.buildInviteShareText(link))
+                }
+                context.startActivity(Intent.createChooser(share, "Share Invite Link"))
+            },
+            onJoinByLink = joinByInviteLink,
+            onDismiss = { showInviteDialog = false }
         )
     }
 
@@ -536,7 +583,7 @@ private fun SignedOutChatState(onSignInWithGoogle: () -> Unit) {
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "Private Encrypted Letters",
+            text = "Private Messages",
             style = MaterialTheme.typography.headlineSmall,
             color = ChatPalette.PrimaryBrown,
             textAlign = TextAlign.Center
@@ -566,7 +613,10 @@ private fun SignedOutChatState(onSignInWithGoogle: () -> Unit) {
 }
 
 @Composable
-private fun EmptyInboxCard(onNewGroup: () -> Unit) {
+private fun EmptyInboxCard(
+    onFindPeople: () -> Unit,
+    onInviteByLink: () -> Unit
+) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = ChatPalette.CardCream,
@@ -580,36 +630,64 @@ private fun EmptyInboxCard(onNewGroup: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
-                imageVector = Icons.Outlined.Lock,
+                imageVector = Icons.Outlined.PersonAdd,
                 contentDescription = null,
                 tint = ChatPalette.SecondaryBrown,
                 modifier = Modifier.size(30.dp)
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Your encrypted inbox is quiet",
+                text = "Message your people",
                 style = MaterialTheme.typography.titleMedium,
                 color = ChatPalette.PrimaryBrown,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Search for a friend above, share your invite link, or start a Memory Circle group.",
+                text = "Search for a friend above, paste an invite link, or share your link to start chatting.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ChatPalette.SecondaryBrown,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = onNewGroup,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ChatPalette.PrimaryBrown,
-                    contentColor = ChatPalette.Background
-                ),
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text("Start a Group")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onFindPeople,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ChatPalette.PrimaryBrown,
+                        contentColor = ChatPalette.Background
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("empty_find_people_button")
+                ) {
+                    Text("Find People")
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ChatPalette.Background,
+                    border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onInviteByLink)
+                        .testTag("empty_invite_link_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = null,
+                            tint = ChatPalette.PrimaryBrown,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("Invite", color = ChatPalette.PrimaryBrown, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
     }

@@ -292,6 +292,26 @@ class ChatRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun notifyInviteAccepted(
+        invite: ChatInvitePreview,
+        myName: String,
+        conversationId: String
+    ) {
+        val myUid = auth.currentUser?.uid ?: return
+        val safeMyName = sanitizeName(myName)
+        runCatching {
+            sendNotification(
+                recipientUid = invite.creatorUid,
+                senderUid = myUid,
+                senderName = safeMyName,
+                type = "CHAT_JOINED",
+                title = "$safeMyName joined your chat",
+                body = "$safeMyName joined your chat from your invite link.",
+                conversationId = conversationId
+            )
+        }
+    }
+
     suspend fun startOrGetConversation(
         peerUid: String,
         peerName: String,
@@ -619,25 +639,40 @@ class ChatRepository(private val db: FirebaseFirestore) {
     }
 
     companion object {
+        const val INVITE_HOST = "ais-pre-4v53a6e4fs7uhxypkeaxv6-743237809333.asia-southeast1.run.app"
+        const val INVITE_BASE_URL = "https://$INVITE_HOST/chat/"
+
+        private val INVITE_URL_REGEX = Regex(
+            """(?:ticketmemories://chat/|https?://[^/\s]+/chat/|[?&](?:invite|code)=)([A-Za-z0-9_\-]{6,24})""",
+            RegexOption.IGNORE_CASE
+        )
+
         fun buildConversationId(uidA: String, uidB: String): String {
             val pair = listOf(uidA.trim(), uidB.trim()).sorted()
             return "${pair[0]}_${pair[1]}"
         }
 
-        fun buildInviteDeepLink(inviteCode: String): String = "ticketmemories://chat/$inviteCode"
+        fun buildInviteDeepLink(inviteCode: String): String = "$INVITE_BASE_URL$inviteCode"
+
+        fun buildAppSchemeInviteLink(inviteCode: String): String = "ticketmemories://chat/$inviteCode"
+
+        fun buildInviteShareText(inviteLink: String): String =
+            "Join me on Ticket Memories to chat & share memories:\n$inviteLink"
+
+        fun extractInviteCodeFromText(raw: String): String? {
+            if (raw.isBlank()) return null
+            val match = INVITE_URL_REGEX.find(raw)?.groupValues?.getOrNull(1)
+            return match?.takeIf { code ->
+                code.length in 6..24 && code.all { it.isLetterOrDigit() || it == '_' || it == '-' }
+            }
+        }
 
         fun extractInviteCode(raw: String): String? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
-            val candidate = if (trimmed.contains("ticketmemories://chat/", ignoreCase = true)) {
-                trimmed.substringAfter("ticketmemories://chat/", "")
-                    .substringBefore("?")
-                    .substringBefore("/")
-            } else {
-                trimmed
-            }
-            val cleaned = candidate.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-            return cleaned.takeIf { it.length in 6..24 }
+            extractInviteCodeFromText(trimmed)?.let { return it }
+            val cleaned = trimmed.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+            return cleaned.takeIf { it.length in 6..24 && it == trimmed }
         }
     }
 }

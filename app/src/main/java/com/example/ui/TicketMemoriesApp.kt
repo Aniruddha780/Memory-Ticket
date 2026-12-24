@@ -508,8 +508,8 @@ fun TicketMemoriesApp(
         }
     }
 
-    // Handle incoming shareable chat invite links (ticketmemories://chat/{inviteCode})
-    // Opens Chat page and shows a Join confirmation dialog instead of auto-joining silently.
+    // Handle incoming shareable chat invite links (HTTPS or ticketmemories://chat/{inviteCode})
+    // Opens Messages and shows a Join confirmation dialog instead of auto-joining silently.
     LaunchedEffect(pendingChatInviteCode, hasAcceptedTerms, currentUserId) {
         val inviteCode = pendingChatInviteCode ?: return@LaunchedEffect
         if (!hasAcceptedTerms) return@LaunchedEffect
@@ -519,13 +519,17 @@ fun TicketMemoriesApp(
             restoreState = true
         }
         if (currentUserId == null) {
+            viewModel.showToast("Sign in to accept this chat invite link.")
             return@LaunchedEffect
         }
         onClearPendingChatInviteCode()
-        val previewResult = chatRepository.previewInvite(inviteCode)
-        previewResult.onSuccess { preview ->
-            pendingChatInviteDialog = preview
-        }
+        chatRepository.previewInvite(inviteCode)
+            .onSuccess { preview ->
+                pendingChatInviteDialog = preview
+            }
+            .onFailure { err ->
+                viewModel.showToast(err.message ?: "That chat invite link is invalid or expired.")
+            }
     }
 
     // Zero-permission native Android Photo Picker (JPG, PNG, WEBP)
@@ -737,51 +741,10 @@ fun TicketMemoriesApp(
 
     val showBottomBar = currentRoute in PrimaryTabs.map { it.route }
 
-    var pendingOpenProfile by rememberSaveable { mutableStateOf(false) }
-    var sawAuthInProgressForProfile by remember { mutableStateOf(false) }
-
-    fun navigateToProfileNow() {
-        navController.navigate(TicketRoutes.PROFILE) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
-    LaunchedEffect(currentUserId, isAuthInProgress) {
-        if (pendingOpenProfile) {
-            if (currentUserId != null) {
-                pendingOpenProfile = false
-                sawAuthInProgressForProfile = false
-                navigateToProfileNow()
-            } else if (isAuthInProgress) {
-                sawAuthInProgressForProfile = true
-            } else if (sawAuthInProgressForProfile) {
-                // Google popup was dismissed or failed; don't jump to Profile on a later unrelated sign-in.
-                pendingOpenProfile = false
-                sawAuthInProgressForProfile = false
-            }
-        } else {
-            sawAuthInProgressForProfile = false
-        }
-    }
-
     fun switchTab(route: String) {
         if (route == TicketRoutes.CREATE) {
             showCreateChoiceSheet = true
             return
-        }
-        if (route == TicketRoutes.PROFILE && currentUserId == null) {
-            pendingOpenProfile = true
-            sawAuthInProgressForProfile = isAuthInProgress
-            onProfileOpened {
-                // LaunchedEffect(currentUserId, isAuthInProgress) navigates immediately once auth state commits
-            }
-            return
-        }
-        if (route != TicketRoutes.PROFILE) {
-            pendingOpenProfile = false
-            sawAuthInProgressForProfile = false
         }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -944,14 +907,20 @@ fun TicketMemoriesApp(
                                 availableTickets = savedTickets,
                                 onShowMessage = viewModel::showToast,
                                 onOpenDeepLink = { rawUrl ->
-                                    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+                                    val cleanUrl = rawUrl.trimEnd('.', ',', ';', ')', ']')
+                                    val uri = runCatching { Uri.parse(cleanUrl) }.getOrNull()
                                     val host = uri?.host?.lowercase().orEmpty()
                                     val segment = uri?.pathSegments?.firstOrNull()?.trim().orEmpty()
-                                    if (host == "chat" && segment.isNotBlank()) {
+                                    val inviteCode = com.example.data.remote.ChatRepository.extractInviteCodeFromText(cleanUrl)
+                                    if (!inviteCode.isNullOrBlank()) {
                                         coroutineScope.launch {
-                                            chatRepository.previewInvite(segment).onSuccess { preview ->
-                                                pendingChatInviteDialog = preview
-                                            }
+                                            chatRepository.previewInvite(inviteCode)
+                                                .onSuccess { preview ->
+                                                    pendingChatInviteDialog = preview
+                                                }
+                                                .onFailure { err ->
+                                                    viewModel.showToast(err.message ?: "That chat invite link is invalid or expired.")
+                                                }
                                         }
                                     } else if (host == "gift" && segment.isNotBlank()) {
                                         viewModel.fetchGiftEnvelope(segment) { result ->
@@ -1078,62 +1047,48 @@ fun TicketMemoriesApp(
                     }
 
                     composable(TicketRoutes.PROFILE) {
-                        if (currentUserId == null) {
-                            LaunchedEffect(Unit) {
+                        ProfileScreen(
+                            preferences = preferences,
+                            userEmail = userEmail,
+                            userPhotoUrl = userPhotoUrl,
+                            isSignedIn = currentUserId != null,
+                            isAuthInProgress = isAuthInProgress,
+                            savedCount = savedTickets.size,
+                            favoriteCount = savedTickets.count { it.isFavorite },
+                            syncState = syncState,
+                            onSyncNow = viewModel::syncNow,
+                            onUpdateDisplayName = viewModel::updateDisplayName,
+                            onUpdateKeepLocalOnly = viewModel::updateKeepLocalOnly,
+                            onUpdateStripMetadata = viewModel::updateStripMetadata,
+                            onSetMemoriesPin = { pin ->
+                                viewModel.setMemoriesPin(pin)
+                                isMemoriesUnlocked = true
+                            },
+                            onUpdateMemoriesLockEnabled = viewModel::updateMemoriesLockEnabled,
+                            onUpdateMemoriesUseBiometrics = viewModel::updateMemoriesUseBiometrics,
+                            onClearMemoriesLock = viewModel::clearMemoriesLock,
+                            onClearAllMemories = viewModel::clearAllTickets,
+                            onSignInWithGoogle = onSignInWithGoogle,
+                            archivedTickets = archivedTickets,
+                            onUnarchiveTicket = viewModel::unarchiveTicket,
+                            onDeleteArchivedTicket = viewModel::deleteTicket,
+                            recycledTickets = recycledTickets,
+                            onOpenRecycleBin = viewModel::purgeExpiredRecycleBin,
+                            onRestoreTicket = viewModel::restoreFromRecycleBin,
+                            onDeleteTicketForever = viewModel::permanentlyDeleteTicket,
+                            onEmptyRecycleBin = viewModel::emptyRecycleBin,
+                            onUpdateSoundEffects = viewModel::updateSoundEffectsEnabled,
+                            onUpdateAnniversaryReminders = viewModel::updateAnniversaryReminders,
+                            onOpenWrapped = { showWrappedDialog = true },
+                            onShowMessage = viewModel::showToast,
+                            onSignOut = {
+                                onSignOut()
                                 navController.navigate(TicketRoutes.HOME) {
                                     popUpTo(TicketRoutes.HOME) { inclusive = false }
                                     launchSingleTop = true
                                 }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.background)
-                            )
-                        } else {
-                            ProfileScreen(
-                                preferences = preferences,
-                                userEmail = userEmail,
-                                userPhotoUrl = userPhotoUrl,
-                                isSignedIn = true,
-                                isAuthInProgress = isAuthInProgress,
-                                savedCount = savedTickets.size,
-                                favoriteCount = savedTickets.count { it.isFavorite },
-                                syncState = syncState,
-                                onSyncNow = viewModel::syncNow,
-                                onUpdateDisplayName = viewModel::updateDisplayName,
-                                onUpdateKeepLocalOnly = viewModel::updateKeepLocalOnly,
-                                onUpdateStripMetadata = viewModel::updateStripMetadata,
-                                onSetMemoriesPin = { pin ->
-                                    viewModel.setMemoriesPin(pin)
-                                    isMemoriesUnlocked = true
-                                },
-                                onUpdateMemoriesLockEnabled = viewModel::updateMemoriesLockEnabled,
-                                onUpdateMemoriesUseBiometrics = viewModel::updateMemoriesUseBiometrics,
-                                onClearMemoriesLock = viewModel::clearMemoriesLock,
-                                onClearAllMemories = viewModel::clearAllTickets,
-                                onSignInWithGoogle = onSignInWithGoogle,
-                                archivedTickets = archivedTickets,
-                                onUnarchiveTicket = viewModel::unarchiveTicket,
-                                onDeleteArchivedTicket = viewModel::deleteTicket,
-                                recycledTickets = recycledTickets,
-                                onOpenRecycleBin = viewModel::purgeExpiredRecycleBin,
-                                onRestoreTicket = viewModel::restoreFromRecycleBin,
-                                onDeleteTicketForever = viewModel::permanentlyDeleteTicket,
-                                onEmptyRecycleBin = viewModel::emptyRecycleBin,
-                                onUpdateSoundEffects = viewModel::updateSoundEffectsEnabled,
-                                onUpdateAnniversaryReminders = viewModel::updateAnniversaryReminders,
-                                onOpenWrapped = { showWrappedDialog = true },
-                                onShowMessage = viewModel::showToast,
-                                onSignOut = {
-                                    onSignOut()
-                                    navController.navigate(TicketRoutes.HOME) {
-                                        popUpTo(TicketRoutes.HOME) { inclusive = false }
-                                        launchSingleTop = true
-                                    }
-                                }
-                            )
-                        }
+                        )
                     }
 
                     composable(TicketRoutes.TEMPLATES) {
@@ -1558,8 +1513,6 @@ fun TicketMemoriesApp(
                             onClick = {
                                 hasDismissedFirstSaveWarning = true
                                 pendingSaveOnSuccess = null
-                                pendingOpenProfile = false
-                                sawAuthInProgressForProfile = false
                                 showLocalStorageWarning = false
                                 onSignInWithGoogle()
                             },
@@ -1674,8 +1627,11 @@ fun TicketMemoriesApp(
                                         isJoiningInviteDialog = false
                                         pendingChatInviteDialog = null
                                         res.onSuccess { convo ->
+                                            chatRepository.notifyInviteAccepted(invite, effectiveUserName, convo.id)
                                             activeConversation = convo
                                             navController.navigate(TicketRoutes.CHAT) { launchSingleTop = true }
+                                        }.onFailure { err ->
+                                            viewModel.showToast(err.message ?: "Could not join chat right now.")
                                         }
                                     }
                                 }
@@ -1895,7 +1851,7 @@ fun TicketMemoriesApp(
                                         type = "text/plain"
                                         putExtra(
                                             Intent.EXTRA_TEXT,
-                                            "Join me in encrypted chat on Ticket Memories: $inviteLink"
+                                            com.example.data.remote.ChatRepository.buildInviteShareText(inviteLink)
                                         )
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, "Share Invite Link"))

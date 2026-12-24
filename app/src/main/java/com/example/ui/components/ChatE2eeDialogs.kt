@@ -25,9 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Report
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -740,6 +744,389 @@ fun TicketPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Close", color = ChatPalette.PrimaryBrown) }
+        }
+    )
+}
+
+/**
+ * Pinterest-style "New message / People" sheet-dialog for starting direct 1:1 chats,
+ * pasting an invite link/code, or sharing your own invite link.
+ */
+@Composable
+fun PeopleChatDialog(
+    directoryUsers: List<DirectoryUser>,
+    isLoadingUsers: Boolean,
+    isJoiningByLink: Boolean,
+    onSelectPerson: (DirectoryUser) -> Unit,
+    onJoinByLink: (String) -> Unit,
+    onOpenInviteLink: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchText by remember { mutableStateOf("") }
+    var inviteInput by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChatPalette.Background,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PersonAdd,
+                    contentDescription = null,
+                    tint = ChatPalette.PrimaryBrown,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "New Message",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ChatPalette.PrimaryBrown
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VintageOutlinedTextField(
+                    value = searchText,
+                    onValueChange = {
+                        searchText = it
+                        onSearchQueryChange(it)
+                    },
+                    label = "Search people",
+                    modifier = Modifier.testTag("people_chat_search_input")
+                )
+
+                Text(
+                    text = "PEOPLE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = ChatPalette.MutedBrown
+                )
+
+                if (isLoadingUsers) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = ChatPalette.PrimaryBrown,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                } else if (directoryUsers.isEmpty()) {
+                    Text(
+                        text = "No people found yet. Invite a friend with your link below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ChatPalette.MutedBrown
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 200.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(directoryUsers, key = { it.userId }) { user ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = ChatPalette.CardCream,
+                                border = BorderStroke(1.dp, ChatPalette.SoftDivider),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectPerson(user) }
+                                    .testTag("people_chat_item_${user.userId}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ChatAvatar(
+                                        name = user.displayName,
+                                        photoUrl = user.photoUrl,
+                                        sizeDp = 38
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = user.displayName,
+                                            color = ChatPalette.PrimaryBrown,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (user.hasKeyBundle) "Tap to message" else "Waiting to sign in",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (user.hasKeyBundle) ChatPalette.VerifiedSage else ChatPalette.MutedBrown
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = null,
+                                        tint = ChatPalette.MutedBrown,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = ChatPalette.SoftDivider)
+
+                Text(
+                    text = "JOIN WITH INVITE LINK",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = ChatPalette.MutedBrown
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VintageOutlinedTextField(
+                        value = inviteInput,
+                        onValueChange = { inviteInput = it },
+                        label = "Paste link or code",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("people_chat_invite_input")
+                    )
+                    Button(
+                        enabled = !isJoiningByLink && inviteInput.isNotBlank(),
+                        onClick = { onJoinByLink(inviteInput.trim()) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ChatPalette.PrimaryBrown,
+                            contentColor = ChatPalette.Background
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("people_chat_join_button")
+                    ) {
+                        Text(if (isJoiningByLink) "…" else "Join")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onOpenInviteLink,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("people_chat_share_invite_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Link,
+                        contentDescription = null,
+                        tint = ChatPalette.PrimaryBrown,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share My Invite Link", color = ChatPalette.PrimaryBrown)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = ChatPalette.SecondaryBrown)
+            }
+        }
+    )
+}
+
+/**
+ * Dialog displaying a real, clickable HTTPS chat invite link with Copy, Share,
+ * and a paste field so friends can also join directly inside the app.
+ */
+@Composable
+fun InviteLinkDialog(
+    inviteLink: String?,
+    isCreatingLink: Boolean,
+    isJoining: Boolean,
+    onRetryCreate: () -> Unit,
+    onCopyLink: (String) -> Unit,
+    onShareLink: (String) -> Unit,
+    onJoinByLink: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pasteInput by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChatPalette.Background,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Link,
+                contentDescription = null,
+                tint = ChatPalette.PrimaryBrown,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Invite People",
+                style = MaterialTheme.typography.headlineSmall,
+                color = ChatPalette.PrimaryBrown,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Share this link on WhatsApp, Instagram, or SMS. When your friend taps or pastes it in Ticket Memories, they can join your private chat.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ChatPalette.SecondaryBrown
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ChatPalette.CardCream,
+                    border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            isCreatingLink -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = ChatPalette.PrimaryBrown,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Text(
+                                    text = "Creating invite link…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ChatPalette.SecondaryBrown
+                                )
+                            }
+                            !inviteLink.isNullOrBlank() -> Text(
+                                text = inviteLink,
+                                fontFamily = CourierPrimeFamily,
+                                fontSize = 11.sp,
+                                color = ChatPalette.PrimaryBrown,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("invite_link_text")
+                            )
+                            else -> TextButton(onClick = onRetryCreate) {
+                                Text("Tap to generate invite link", color = ChatPalette.PrimaryBrown)
+                            }
+                        }
+                    }
+                }
+
+                if (!inviteLink.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onCopyLink(inviteLink) },
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, ChatPalette.SubtleBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("invite_copy_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = null,
+                                tint = ChatPalette.PrimaryBrown,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy", color = ChatPalette.PrimaryBrown, maxLines = 1)
+                        }
+                        Button(
+                            onClick = { onShareLink(inviteLink) },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ChatPalette.PrimaryBrown,
+                                contentColor = ChatPalette.Background
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("invite_share_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share", maxLines = 1)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = ChatPalette.SoftDivider)
+
+                Text(
+                    text = "HAVE A FRIEND'S LINK?",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = ChatPalette.MutedBrown
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VintageOutlinedTextField(
+                        value = pasteInput,
+                        onValueChange = { pasteInput = it },
+                        label = "Paste link or code",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("invite_dialog_paste_input")
+                    )
+                    Button(
+                        enabled = !isJoining && pasteInput.isNotBlank(),
+                        onClick = { onJoinByLink(pasteInput.trim()) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ChatPalette.PrimaryBrown,
+                            contentColor = ChatPalette.Background
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("invite_dialog_join_button")
+                    ) {
+                        Text(if (isJoining) "…" else "Join")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = ChatPalette.SecondaryBrown)
+            }
         }
     )
 }

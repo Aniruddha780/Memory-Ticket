@@ -48,7 +48,7 @@ Every change pushed to this repository automatically builds a fresh installable 
 
 1. Open the **[Releases](../../releases)** tab on GitHub.
 2. Pick the **Latest** release (or any earlier build/version from the list).
-3. Under **Assets**, download the **`.apk`** file (for example, `TicketMemories-v1.0.12.apk` or `TicketMemories-v1.0.0.apk`).
+3. Under **Assets**, download the **`.apk`** file (for example, `TicketMemories-v1.0.11.apk` or `TicketMemories-v1.0.10.apk`).
 4. On your Android device (`Android 7.0 / API 24` or newer), tap the downloaded APK file.
 5. If prompted, allow **Install unknown apps** for your browser or file manager, then tap **Install**.
 
@@ -159,7 +159,8 @@ Ticket Memories includes an integrated **one-to-one and group messaging system**
 - **On-Device Key Storage**: Private identity keys, prekeys, session records, and sender keys stay strictly on your device in Room wrapped with **AndroidKeyStore AES-256-GCM** encryption — never uploaded to Firebase.
 - **Offline-First WhatsApp-Style Delivery**: Messages encrypt locally, upload as ciphertext to Firestore, wait when the recipient is offline, decrypt locally upon reconnect, send encrypted delivery/read acknowledgements, and delete the server copy only after confirmed local save.
 - **Encrypted Media & Ticket Sharing**: Images are compressed and encrypted client-side with **AES-256-GCM + SHA-256 integrity checks** (temporary server copies clean up once recipients acknowledge download). Memory Tickets and incoming phone shares (`ACTION_SEND` text/Reels/links) travel inside encrypted payloads.
-- **Full Chat Experience**: Replies, reactions, edit & delete for everyone, Instagram-style **typing** bubble and header indicators, **Seen** / **Delivered** / **Sent** read receipts, online/last-seen presence, unread counts, local history search, block & report, optional disappearing messages, 60-digit safety-number verification with key-change alerts, scheduled prekey rotation, and passphrase-protected key backup/restore (`PBKDF2WithHmacSHA256` + `AES-256-GCM`).
+- **Pinterest-Style People Chat**: clean **Messages** inbox focused on direct 1:1 conversations with people (no group chat creation, no `Letters & Chat` header, and no reconnecting/syncing status banner). Use the **New Message** picker to search friends, or tap **Invite** to share a working clickable HTTPS invite link or paste a friend's link/code to join right away.
+- **Full Chat Experience**: Replies, reactions, edit & delete for everyone, Instagram-style **typing** bubble and header indicators, **Seen** / **Delivered** / **Sent** read receipts, online/last-seen presence, unread counts, local history search, block & report, optional disappearing messages, 60-digit safety-number verification with key-change alerts, and scheduled prekey rotation.
 - **Rich In-App & OS Notifications with Inline Reply**: incoming encrypted messages decrypt on-device and appear in both a floating in-app banner and an Android `MessagingStyle` heads-up notification showing the **sender's name**, **circular profile picture**, **decrypted message preview**, and an **inline writing bar + Send button** to reply without opening the app (while keeping Firestore ciphertext-only and locked screens generic via `VISIBILITY_PRIVATE`).
 - **Reference Backend Config**: Includes `firestore.rules`, `firestore.test.js`, `storage.rules`, and reference `functions/index.js` (for background FCM push and scheduled expired-queue cleanup when deployed on Firebase Blaze).
 
@@ -273,6 +274,7 @@ On a brand-new installation or after clearing app storage, Ticket Memories displ
 | Permission / Mechanism | Type | When Requested | Purpose |
 |---|---|---|---|
 | `RECORD_AUDIO` | Runtime (dangerous) | Only when tapping **Record** | Recording voice messages attached to tickets |
+| `READ_CONTACTS` | Runtime (dangerous) | Only when tapping **Allow Contacts** in New Message | Suggesting friends from your contacts locally (never uploaded) |
 | Android Photo Picker | Zero-permission system UI | When uploading photos | Selecting JPG/PNG/WEBP images without broad storage access |
 | Device Camera (`FileProvider`) | System intent | When tapping **Camera** / **Click Picture** | Capturing photos without requesting `CAMERA` permission |
 | MediaStore Export | Scoped storage | When tapping **Download** | Saving PNG/JPEG to Gallery or PDF to Documents |
@@ -287,8 +289,8 @@ On a brand-new installation or after clearing app storage, Ticket Memories displ
 
 This repository includes [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml), which guarantees **every change and version tag publishes a downloadable `.apk` directly on GitHub Releases**:
 
-- **Push to `main`**: automatically builds `TicketMemories-v1.0.<run_number>.apk`, creates a GitHub Release with auto-generated release notes, marks it as **Latest**, and attaches the `.apk`.
-- **Push a version tag (e.g., `git tag v1.2.0 && git push origin v1.2.0`)**: builds `TicketMemories-v1.2.0.apk` and attaches it directly to the `v1.2.0` GitHub Release.
+- **Push to `main`**: automatically checks existing `v1.0.*` tags and increments to the next version starting from **`v1.0.11`** (continuing after `v1.0.1`–`v1.0.10`), builds `TicketMemories-v1.0.X.apk`, creates a GitHub Release named `Ticket Memories v1.0.X` with auto-generated release notes, marks it as **Latest**, and attaches the `.apk`.
+- **Push a version tag (e.g., `git tag v1.0.11 && git push origin v1.0.11`)**: builds `TicketMemories-v1.0.11.apk` and attaches it directly to the `v1.0.11` GitHub Release.
 - **Manual Run (`workflow_dispatch`)**: trigger a fresh build anytime from the **Actions** tab.
 - **Optional Signed Release APK**: if you add these secrets in **GitHub → Settings → Secrets and variables → Actions**, the workflow will also build and attach a signed release APK alongside the debug APK:
   - `KEYSTORE_BASE64` — Base64-encoded upload keystore (`.jks`)
@@ -391,6 +393,23 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Placed action buttons underneath (**Copy**, **Share**, **Download**, **Chat**, and **Invite**), keeping external app sharing (`ACTION_SEND` for text, Reels links, and URLs) and native multi-app sharing seamlessly accessible.
 - **Seen & Typing Indicators**
   - Verified Instagram-style animated 3-dot typing bubble, live `"typing…"` header status, and sticky **Seen** / **Delivered** / **Sent** read-receipt state directly beneath outgoing messages.
+
+### `v1.0.11` — Messages Cleanup, People Chat & Working Invite Links
+- **Release Tag Automation**
+  - Updated `.github/workflows/release-apk.yml` so automatic GitHub Releases continue sequentially from **`v1.0.11`** (following `v1.0.1`–`v1.0.10`), using the highest existing `v1.0.*` tag rather than the workflow run number.
+- **Cleaner Messages Header & Menu**
+  - Replaced `"Letters & Chat"` with a clean **`Messages`** header and removed the `"Reconnected · syncing…"` status subtitle beneath it.
+  - Removed **`New encrypted group`** and **`Encryption keys & backup`** from the 3-dots overflow menu (keeping **`Blocked users`**).
+- **Pinterest-Style People Chat**
+  - Replaced group chat creation UI and empty-state buttons with a direct **People chat** flow featuring a **New Message** picker to search friends, start 1:1 chats, paste an invite link/code, or share your personal link.
+- **Working Clickable Invite Links**
+  - Upgraded chat invite links from custom-only schemes to clickable **`https://.../chat/{code}`** links with matching Android `<intent-filter>` deep-link handling (while remaining backwards compatible with `ticketmemories://chat/{code}` and `ACTION_SEND` shared links).
+  - Added an **Invite People** dialog showing your link with **Copy**, **Share**, and a **Paste link or code** field to join inside the app.
+  - Fixed invite link join flow to notify the inviter (`CHAT_JOINED`) and display clear error/sign-in feedback when invalid, expired, or signed out.
+- **Profile Page Fix**
+  - Removed the signed-out redirect block so tapping **Profile** always opens immediately (showing Guest Mode with a **Sign in with Google** card when signed out, or your full profile when signed in).
+- **New Message Compose Sheet & Contact Suggestions**
+  - Added a **pencil-on-a-line** compose button in the top right of **Messages** that opens a unified **New Message** sheet to **search users**, **start a 1:1 message**, **copy/send your invitation link** (or paste a friend's link/code), and **suggest friends from phone contacts** (via on-demand `READ_CONTACTS`, matched strictly on-device with **Message** or **Invite** actions).
 
 
 ---

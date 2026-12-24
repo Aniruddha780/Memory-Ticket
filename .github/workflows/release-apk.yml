@@ -82,7 +82,17 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.${GITHUB_RUN_NUMBER}"
+            git fetch --tags --force 2>/dev/null || true
+            LAST_PATCH=$(git tag -l 'v1.0.*' \
+              | sed -n 's/^v1\.0\.\([0-9][0-9]*\)$/\1/p' \
+              | sort -n \
+              | tail -n 1)
+            if [ -z "$LAST_PATCH" ] || [ "$LAST_PATCH" -lt 10 ]; then
+              NEXT_PATCH=11
+            else
+              NEXT_PATCH=$((LAST_PATCH + 1))
+            fi
+            TAG="v1.0.${NEXT_PATCH}"
           fi
           SHORT_SHA="$(git rev-parse --short HEAD)"
           APK_NAME="TicketMemories-${TAG}.apk"
