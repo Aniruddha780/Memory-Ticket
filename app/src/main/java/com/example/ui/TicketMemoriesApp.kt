@@ -160,11 +160,8 @@ import com.example.ui.components.ScannedTicketDetailsDialog
 import com.example.ui.components.ShareDestinationChoiceDialog
 import com.example.ui.components.ShareToChatDialog
 import com.example.ui.components.TicketDeleteAnimationOverlay
-import com.example.ui.screens.TicketWrappedDialog
 import com.example.ui.security.MemoriesLockHelper
 import com.example.ui.theme.TicketMemoriesTheme
-import com.example.widget.FavoriteTicketWidgetProvider
-import com.example.widget.TicketWidgetUpdater
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -208,8 +205,6 @@ fun TicketMemoriesApp(
     onClearPendingOpenTicketId: () -> Unit = {},
     pendingPlayVoice: Boolean = false,
     onClearPendingPlayVoice: () -> Unit = {},
-    pendingWidgetAction: String? = null,
-    onClearPendingWidgetAction: () -> Unit = {},
     pendingGiftId: String? = null,
     onClearPendingGiftId: () -> Unit = {},
     pendingChatInviteCode: String? = null,
@@ -244,10 +239,7 @@ fun TicketMemoriesApp(
                     sharedAlbumRepository = SharedAlbumRepository(db),
                     giftEnvelopeRepository = GiftEnvelopeRepository(db),
                     ticketCodeRegistryRepository = TicketCodeRegistryRepository(db),
-                    metadataExtractor = PhotoMetadataExtractor(app),
-                    onWidgetRefresh = {
-                        TicketWidgetUpdater.refreshAll(app)
-                    }
+                    metadataExtractor = PhotoMetadataExtractor(app)
                 )
             }
         }
@@ -314,7 +306,6 @@ fun TicketMemoriesApp(
     var pendingShareTickets by remember { mutableStateOf<List<TicketDraft>?>(null) }
     var pendingChatInviteDialog by remember { mutableStateOf<ChatInvitePreview?>(null) }
     var isJoiningInviteDialog by remember { mutableStateOf(false) }
-    var showWrappedDialog by remember { mutableStateOf(false) }
     var showGlobalNewAlbumDialog by remember { mutableStateOf(false) }
     var receivedGiftState by remember { mutableStateOf<Pair<String, TicketDraft>?>(null) }
     var scannedTicketState by remember { mutableStateOf<ScannedTicketRecord?>(null) }
@@ -710,17 +701,6 @@ fun TicketMemoriesApp(
         }
     }
 
-    // Handle main Home Screen widget shortcut taps
-    LaunchedEffect(pendingWidgetAction, hasAcceptedTerms) {
-        val action = pendingWidgetAction ?: return@LaunchedEffect
-        if (!hasAcceptedTerms) return@LaunchedEffect
-        onClearPendingWidgetAction()
-        if (action == FavoriteTicketWidgetProvider.ACTION_CAMERA) {
-            delay(180L)
-            launchDeviceCamera(editorSlot = null)
-        }
-    }
-
     var hasDismissedFirstSaveWarning by rememberSaveable { mutableStateOf(false) }
     var showLocalStorageWarning by remember { mutableStateOf(false) }
     var pendingSaveOnSuccess by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -1021,7 +1001,6 @@ fun TicketMemoriesApp(
                                 onMoveTicketsToAlbum = { ids -> pendingMoveToAlbumIds = ids },
                                 onDuplicateTickets = viewModel::duplicateTickets,
                                 onMarkEventCompleted = viewModel::markEventCompleted,
-                                onOpenWrapped = { showWrappedDialog = true },
                                 onCacheCoordinates = viewModel::cacheTicketCoordinates,
                                 selectedIds = selectedMemoryIds,
                                 onSelectedIdsChange = { selectedMemoryIds = it },
@@ -1092,7 +1071,6 @@ fun TicketMemoriesApp(
                             onEmptyRecycleBin = viewModel::emptyRecycleBin,
                             onUpdateSoundEffects = viewModel::updateSoundEffectsEnabled,
                             onUpdateAnniversaryReminders = viewModel::updateAnniversaryReminders,
-                            onOpenWrapped = { showWrappedDialog = true },
                             onShowMessage = viewModel::showToast,
                             onBack = { navController.popBackStack() },
                             onSignOut = {
@@ -1703,14 +1681,6 @@ fun TicketMemoriesApp(
                         animatingBatchDeleteState = null
                         viewModel.deleteTicketsBatch(ids)
                     }
-                )
-            }
-
-            if (showWrappedDialog) {
-                TicketWrappedDialog(
-                    tickets = savedTickets,
-                    onShowMessage = viewModel::showToast,
-                    onDismiss = { showWrappedDialog = false }
                 )
             }
 

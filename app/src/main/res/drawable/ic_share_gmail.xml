@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Clean white flat tile -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M0,0h96v96h-96z" />
+    <!-- Left blue pillar -->
+    <path
+        android:fillColor="#4285F4"
+        android:pathData="M18,74h13.5V41.5L13,27.5V69C13,71.8 15.2,74 18,74Z" />
+    <!-- Right green pillar -->
+    <path
+        android:fillColor="#34A853"
+        android:pathData="M64.5,74H78c2.8,0 5,-2.2 5,-5V27.5L64.5,41.5V74Z" />
+    <!-- Upper-right yellow corner flap -->
+    <path
+        android:fillColor="#FBBC04"
+        android:pathData="M64.5,23.5V41.5L83,27.5v-2.6C83,19.6 77.0,16.6 72.8,19.8L64.5,23.5Z" />
+    <!-- Center red V -->
+    <path
+        android:fillColor="#EA4335"
+        android:pathData="M31.5,41.5V23.5L48,36L64.5,23.5V41.5L48,54L31.5,41.5Z" />
+    <!-- Upper-left dark red corner flap (exact mirror of upper-right) -->
+    <path
+        android:fillColor="#C5221F"
+        android:pathData="M31.5,23.5V41.5L13,27.5v-2.6C13,19.6 19.0,16.6 23.2,19.8L31.5,23.5Z" />
+</vector>

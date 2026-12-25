@@ -192,23 +192,31 @@ internal fun SecurityScreen(
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = twoFactorEnabled,
-                        onCheckedChange = { checked ->
-                            if (checked) {
-                                subPage = SecuritySubPage.TWO_FACTOR
-                            } else {
-                                twoFactorEnabled = false
-                                SecurityDevicePrefs.setTwoFactorEnabled(context, false)
-                                onShowMessage("Two-Factor Off | Extra verification checks paused.")
-                            }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier.testTag("security_two_factor_switch")
-                    )
+                    if (twoFactorEnabled) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Manage two-factor authentication",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(22.dp)
+                                .testTag("security_two_factor_chevron")
+                        )
+                    } else {
+                        Switch(
+                            checked = false,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    subPage = SecuritySubPage.TWO_FACTOR
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("security_two_factor_switch")
+                        )
+                    }
                 }
             }
 

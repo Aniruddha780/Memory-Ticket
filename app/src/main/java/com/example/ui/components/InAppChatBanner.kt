@@ -247,9 +247,13 @@ fun ChatAvatar(
             fontWeight = FontWeight.Bold,
             fontSize = (sizeDp * 0.4f).sp
         )
-        if (photoUrl.startsWith("http", ignoreCase = true)) {
+        val trimmedUrl = photoUrl.trim()
+        val canLoadPhoto = trimmedUrl.startsWith("http", ignoreCase = true) ||
+            trimmedUrl.startsWith("content://", ignoreCase = true) ||
+            trimmedUrl.startsWith("file://", ignoreCase = true)
+        if (canLoadPhoto) {
             AsyncImage(
-                model = photoUrl,
+                model = trimmedUrl,
                 contentDescription = "$name profile picture",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

@@ -143,12 +143,12 @@ internal object AccountContactStorage {
     }
 }
 
-private data class DialCodeOption(
+internal data class DialCodeOption(
     val countryName: String,
     val dialCode: String
 )
 
-private val COMMON_DIAL_CODES = listOf(
+internal val COMMON_DIAL_CODES = listOf(
     DialCodeOption("India", "+91"),
     DialCodeOption("United States", "+1"),
     DialCodeOption("United Kingdom", "+44"),
@@ -1239,8 +1239,8 @@ internal fun DeactivateAccountFullPage(
                 onClick = onContinueDeactivate,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF4F4F4E),
-                    contentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier
                     .height(48.dp)

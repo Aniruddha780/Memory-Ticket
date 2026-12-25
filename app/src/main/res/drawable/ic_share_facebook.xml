@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Latest official Facebook solid Meta Blue (#0866FF) -->
+    <path
+        android:fillColor="#0866FF"
+        android:pathData="M0,0h96v96h-96z" />
+    <!-- Crisp bold flat white lowercase f anchored cleanly to bottom -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56.2,96V60.2h12.0l2.2,-14.3H56.2v-9.2c0,-3.9 1.9,-7.7 8.1,-7.7h6.3V16.8c0,0 -5.7,-1.0 -11.1,-1.0C48.1,15.8 40.7,22.7 40.7,35.2v10.7H27.7v14.3h13.0V96H56.2Z" />
+</vector>

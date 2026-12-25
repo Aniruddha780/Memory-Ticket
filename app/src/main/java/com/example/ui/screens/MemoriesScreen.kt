@@ -136,7 +136,6 @@ fun MemoriesScreen(
     onMoveTicketsToAlbum: (Set<Long>) -> Unit = {},
     onDuplicateTickets: (Set<Long>) -> Unit = {},
     onMarkEventCompleted: (TicketDraft) -> Unit = {},
-    onOpenWrapped: () -> Unit = {},
     onCacheCoordinates: (Long, Double, Double) -> Unit = { _, _, _ -> },
     selectedIds: Set<Long> = emptySet(),
     onSelectedIdsChange: (Set<Long>) -> Unit = {},

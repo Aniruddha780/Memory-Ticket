@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,13 +46,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +57,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.chat.DirectoryUser
 import com.example.data.remote.ChatRepository
@@ -70,7 +67,7 @@ import java.util.Locale
  *  - Full-width brown dotted arched profile card with avatar on the left,
  *    display name, and email on the right
  *  - Quick "Share invite link" row with friend avatars and a Search button
- *  - Scrollable direct-share app buttons with 3D glossy latest app logos
+ *  - Scrollable direct-share app buttons with latest flat app icons
  *    (Copy link, Telegram, WhatsApp, Messages, Messenger, Instagram, Gmail, Facebook, More...)
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -240,7 +237,7 @@ fun InviteFriendsBottomSheet(
 
             Spacer(Modifier.height(22.dp))
 
-            // Direct-app share row with crisp 3D glossy logos (Copy link, Telegram, WhatsApp, Messages, Messenger, Instagram, Gmail, Facebook, More)
+            // Direct-app share row with latest flat app icons (Copy link, Telegram, WhatsApp, Messages, Messenger, Instagram, Gmail, Facebook, More)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -251,9 +248,10 @@ fun InviteFriendsBottomSheet(
                         testTag = "invite_share_copy_button",
                         onClick = { onCopyLink(inviteLink) },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_copy_link_3d,
-                                contentDescription = "Copy link"
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_copy_link,
+                                contentDescription = "Copy link",
+                                showLightBorder = true
                             )
                         }
                     )
@@ -271,10 +269,9 @@ fun InviteFriendsBottomSheet(
                             )
                         },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_telegram_3d,
-                                contentDescription = "Share on Telegram",
-                                imageScale = 1.10f
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_telegram,
+                                contentDescription = "Share on Telegram"
                             )
                         }
                     )
@@ -292,10 +289,9 @@ fun InviteFriendsBottomSheet(
                             )
                         },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_whatsapp_3d,
-                                contentDescription = "Share on WhatsApp",
-                                imageScale = 1.24f
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_whatsapp,
+                                contentDescription = "Share on WhatsApp"
                             )
                         }
                     )
@@ -307,8 +303,8 @@ fun InviteFriendsBottomSheet(
                         testTag = "invite_share_messages_button",
                         onClick = { shareViaSms(context, shareText) },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_messages_3d,
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_messages,
                                 contentDescription = "Share via Messages",
                                 showLightBorder = true
                             )
@@ -328,10 +324,9 @@ fun InviteFriendsBottomSheet(
                             )
                         },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_messenger_3d,
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_messenger,
                                 contentDescription = "Share on Messenger",
-                                imageScale = 1.22f,
                                 showLightBorder = true
                             )
                         }
@@ -350,10 +345,9 @@ fun InviteFriendsBottomSheet(
                             )
                         },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_instagram_3d,
-                                contentDescription = "Share on Instagram",
-                                imageScale = 1.12f
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_instagram,
+                                contentDescription = "Share on Instagram"
                             )
                         }
                     )
@@ -365,8 +359,8 @@ fun InviteFriendsBottomSheet(
                         testTag = "invite_share_gmail_button",
                         onClick = { shareViaGmail(context, shareText) },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_gmail_3d,
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_gmail,
                                 contentDescription = "Share via Gmail",
                                 showLightBorder = true
                             )
@@ -386,8 +380,8 @@ fun InviteFriendsBottomSheet(
                             )
                         },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_facebook_3d,
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_facebook,
                                 contentDescription = "Share on Facebook"
                             )
                         }
@@ -400,8 +394,8 @@ fun InviteFriendsBottomSheet(
                         testTag = "invite_share_more_button",
                         onClick = { openSystemShareChooser(context, shareText) },
                         icon = {
-                            ShareAppIcon3D(
-                                drawableRes = R.drawable.img_share_more_3d,
+                            ShareAppIcon(
+                                drawableRes = R.drawable.ic_share_more,
                                 contentDescription = "More share options",
                                 showLightBorder = true
                             )
@@ -546,35 +540,22 @@ private fun DirectShareTile(
 }
 
 @Composable
-private fun ShareAppIcon3D(
+private fun ShareAppIcon(
     drawableRes: Int,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    imageScale: Float = 1f,
     showLightBorder: Boolean = false
 ) {
     val iconShape = RoundedCornerShape(16.dp)
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(drawableRes)
-    } else {
-        null
-    }
 
     Box(
         modifier = modifier
             .size(56.dp)
-            .shadow(
-                elevation = 5.dp,
-                shape = iconShape,
-                ambientColor = Color(0x332D211A),
-                spotColor = Color(0x442D211A),
-                clip = false
-            )
             .clip(iconShape)
             .then(
                 if (showLightBorder) {
                     Modifier.border(
-                        border = BorderStroke(0.6.dp, ChatPalette.SubtleBorder.copy(alpha = 0.65f)),
+                        border = BorderStroke(0.8.dp, ChatPalette.SubtleBorder.copy(alpha = 0.7f)),
                         shape = iconShape
                     )
                 } else {
@@ -583,18 +564,11 @@ private fun ShareAppIcon3D(
             ),
         contentAlignment = Alignment.Center
     ) {
-        AsyncImage(
-            model = drawableRes,
+        Image(
+            painter = painterResource(drawableRes),
             contentDescription = contentDescription,
-            placeholder = previewPainter,
-            error = previewPainter,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = imageScale
-                    scaleY = imageScale
-                }
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

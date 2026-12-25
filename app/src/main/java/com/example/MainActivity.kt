@@ -20,15 +20,13 @@ import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.performSignOut
+import com.example.notifications.AnniversaryReminderManager
 import com.example.ui.auth.showCompactGooglePopup
-import com.example.widget.FavoriteTicketWidgetProvider
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
 class MainActivity : FragmentActivity() {
     private val pendingOpenTicketId = mutableStateOf<Long?>(null)
-    private val pendingPlayVoice = mutableStateOf(false)
-    private val pendingWidgetAction = mutableStateOf<String?>(null)
     private val pendingGiftId = mutableStateOf<String?>(null)
     private val pendingChatInviteCode = mutableStateOf<String?>(null)
     private val pendingSharedText = mutableStateOf<String?>(null)
@@ -41,8 +39,6 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         setContent {
             val deepLinkTicketId by pendingOpenTicketId
-            val shouldPlayVoice by pendingPlayVoice
-            val widgetAction by pendingWidgetAction
             val giftId by pendingGiftId
             val chatInviteCode by pendingChatInviteCode
             val sharedText by pendingSharedText
@@ -50,10 +46,6 @@ class MainActivity : FragmentActivity() {
             AppRoot(
                 pendingOpenTicketId = deepLinkTicketId,
                 onClearPendingOpenTicketId = { pendingOpenTicketId.value = null },
-                pendingPlayVoice = shouldPlayVoice,
-                onClearPendingPlayVoice = { pendingPlayVoice.value = false },
-                pendingWidgetAction = widgetAction,
-                onClearPendingWidgetAction = { pendingWidgetAction.value = null },
                 pendingGiftId = giftId,
                 onClearPendingGiftId = { pendingGiftId.value = null },
                 pendingChatInviteCode = chatInviteCode,
@@ -78,19 +70,10 @@ class MainActivity : FragmentActivity() {
             pendingOpenConversationId.value = convoId
             intent.removeExtra(com.example.notifications.AnniversaryReminderManager.EXTRA_OPEN_CONVERSATION_ID)
         }
-        val ticketId = intent?.getLongExtra(FavoriteTicketWidgetProvider.EXTRA_OPEN_TICKET_ID, -1L) ?: -1L
+        val ticketId = intent?.getLongExtra(AnniversaryReminderManager.EXTRA_OPEN_TICKET_ID, -1L) ?: -1L
         if (ticketId > 0L) {
             pendingOpenTicketId.value = ticketId
-            intent?.removeExtra(FavoriteTicketWidgetProvider.EXTRA_OPEN_TICKET_ID)
-        }
-        if (intent?.getBooleanExtra(FavoriteTicketWidgetProvider.EXTRA_PLAY_VOICE, false) == true) {
-            pendingPlayVoice.value = true
-            intent.removeExtra(FavoriteTicketWidgetProvider.EXTRA_PLAY_VOICE)
-        }
-        val action = intent?.getStringExtra(FavoriteTicketWidgetProvider.EXTRA_WIDGET_ACTION)
-        if (!action.isNullOrBlank()) {
-            pendingWidgetAction.value = action
-            intent.removeExtra(FavoriteTicketWidgetProvider.EXTRA_WIDGET_ACTION)
+            intent?.removeExtra(AnniversaryReminderManager.EXTRA_OPEN_TICKET_ID)
         }
         val uri = intent?.data
         if (uri != null && intent.action == Intent.ACTION_VIEW) {
@@ -152,10 +135,6 @@ class MainActivity : FragmentActivity() {
 private fun AppRoot(
     pendingOpenTicketId: Long?,
     onClearPendingOpenTicketId: () -> Unit,
-    pendingPlayVoice: Boolean,
-    onClearPendingPlayVoice: () -> Unit,
-    pendingWidgetAction: String?,
-    onClearPendingWidgetAction: () -> Unit,
     pendingGiftId: String?,
     onClearPendingGiftId: () -> Unit,
     pendingChatInviteCode: String?,
@@ -249,10 +228,6 @@ private fun AppRoot(
         authErrorMessage = authErrorMessage,
         pendingOpenTicketId = pendingOpenTicketId,
         onClearPendingOpenTicketId = onClearPendingOpenTicketId,
-        pendingPlayVoice = pendingPlayVoice,
-        onClearPendingPlayVoice = onClearPendingPlayVoice,
-        pendingWidgetAction = pendingWidgetAction,
-        onClearPendingWidgetAction = onClearPendingWidgetAction,
         pendingGiftId = pendingGiftId,
         onClearPendingGiftId = onClearPendingGiftId,
         pendingChatInviteCode = pendingChatInviteCode,

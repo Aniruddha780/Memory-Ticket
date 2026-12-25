@@ -276,7 +276,7 @@ fun NewMessageComposeSheet(
                         val isAdded = selectedUser?.userId == matchedUser.userId
                         PersonRow(
                             name = contact.displayName,
-                            subtitle = "${toHandle(matchedUser.displayName)} · In contacts",
+                            subtitle = contact.phoneNumber,
                             photoUrl = matchedUser.photoUrl.ifBlank { contact.photoUri },
                             actionLabel = if (isAdded) "Added" else "Add",
                             isSelected = isAdded,
@@ -477,7 +477,7 @@ fun NewMessageComposeSheet(
                     items(unmatchedContacts, key = { "contact_${it.id}" }) { contact ->
                         PersonRow(
                             name = contact.displayName,
-                            subtitle = "WhatsApp · ${contact.phoneNumber}",
+                            subtitle = contact.phoneNumber,
                             photoUrl = contact.photoUri,
                             actionLabel = "Invite",
                             isSelected = false,

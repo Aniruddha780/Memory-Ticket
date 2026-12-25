@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import android.util.Patterns
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +25,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material3.AlertDialog
@@ -50,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,19 +150,30 @@ internal fun TwoFactorAuthScreen(
         TwoFactorSubPage.EMAIL -> {
             TwoFactorEmailSubPage(
                 confirmedEmail = effectiveEmail,
-                emailEnabled = emailEnabled && !effectiveEmail.isNullOrBlank(),
+                emailEnabled = emailEnabled,
                 onToggleEnabled = { enabled ->
-                    if (enabled && effectiveEmail.isNullOrBlank()) {
-                        subPage = TwoFactorSubPage.EMAIL_EDIT
-                    } else {
-                        emailEnabled = enabled
+                    emailEnabled = enabled
+                    if (!effectiveEmail.isNullOrBlank()) {
                         TwoFactorAuthStorage.setEmailEnabled(context, enabled)
                         syncOverallEnabled()
                         onShowMessage(
                             if (enabled) "Email 2FA On | Security codes and alerts will be sent to $effectiveEmail."
                             else "Email 2FA Off | Email notifications and codes paused."
                         )
+                    } else if (!enabled) {
+                        TwoFactorAuthStorage.setEmailEnabled(context, false)
+                        syncOverallEnabled()
                     }
+                },
+                onEmailVerifiedInline = { newEmail ->
+                    AccountContactStorage.saveVerifiedEmail(context, newEmail)
+                    TwoFactorAuthStorage.setEmailRemovedOverride(context, false)
+                    TwoFactorAuthStorage.setEmailEnabled(context, true)
+                    verifiedEmail = newEmail
+                    emailRemovedOverride = false
+                    emailEnabled = true
+                    syncOverallEnabled()
+                    onShowMessage("Email Verified | Two-factor notifications enabled for $newEmail.")
                 },
                 onAddOrChangeEmail = { subPage = TwoFactorSubPage.EMAIL_EDIT },
                 onRemoveEmail = {
@@ -166,7 +186,14 @@ internal fun TwoFactorAuthScreen(
                     syncOverallEnabled()
                     onShowMessage("Removed | Email removed from two-factor authentication.")
                 },
-                onBack = { subPage = TwoFactorSubPage.MAIN },
+                onShowMessage = onShowMessage,
+                onBack = {
+                    if (effectiveEmail.isNullOrBlank()) {
+                        emailEnabled = false
+                        TwoFactorAuthStorage.setEmailEnabled(context, false)
+                    }
+                    subPage = TwoFactorSubPage.MAIN
+                },
                 modifier = modifier
             )
             return
@@ -208,19 +235,30 @@ internal fun TwoFactorAuthScreen(
             TwoFactorPhoneSubPage(
                 verifiedPhone = verifiedPhone,
                 googleLinkedPhone = effectiveGooglePhone,
-                phoneEnabled = phoneEnabled && !effectivePhone.isNullOrBlank(),
+                phoneEnabled = phoneEnabled,
                 onToggleEnabled = { enabled ->
-                    if (enabled && effectivePhone.isNullOrBlank()) {
-                        subPage = TwoFactorSubPage.PHONE_EDIT
-                    } else {
-                        phoneEnabled = enabled
+                    phoneEnabled = enabled
+                    if (!effectivePhone.isNullOrBlank()) {
                         TwoFactorAuthStorage.setPhoneEnabled(context, enabled)
                         syncOverallEnabled()
                         onShowMessage(
                             if (enabled) "Phone 2FA On | SMS codes and alerts enabled for $effectivePhone."
                             else "Phone 2FA Off | Phone notifications and codes paused."
                         )
+                    } else if (!enabled) {
+                        TwoFactorAuthStorage.setPhoneEnabled(context, false)
+                        syncOverallEnabled()
                     }
+                },
+                onPhoneVerifiedInline = { newPhone ->
+                    AccountContactStorage.saveVerifiedPhone(context, newPhone)
+                    TwoFactorAuthStorage.setPhoneRemovedOverride(context, false)
+                    TwoFactorAuthStorage.setPhoneEnabled(context, true)
+                    verifiedPhone = newPhone
+                    phoneRemovedOverride = false
+                    phoneEnabled = true
+                    syncOverallEnabled()
+                    onShowMessage("Phone Verified | Two-factor notifications enabled for ${newPhone.fullFormatted}.")
                 },
                 onAddOrChangePhone = { subPage = TwoFactorSubPage.PHONE_EDIT },
                 onRemovePhone = {
@@ -233,7 +271,14 @@ internal fun TwoFactorAuthScreen(
                     syncOverallEnabled()
                     onShowMessage("Removed | Phone number removed from two-factor authentication.")
                 },
-                onBack = { subPage = TwoFactorSubPage.MAIN },
+                onShowMessage = onShowMessage,
+                onBack = {
+                    if (effectivePhone.isNullOrBlank()) {
+                        phoneEnabled = false
+                        TwoFactorAuthStorage.setPhoneEnabled(context, false)
+                    }
+                    subPage = TwoFactorSubPage.MAIN
+                },
                 modifier = modifier
             )
             return
@@ -296,11 +341,7 @@ internal fun TwoFactorAuthScreen(
         ) {
             item {
                 Text(
-                    text = if (isEmailActive) {
-                        "Choose how you want to verify your account and receive security notifications."
-                    } else {
-                        "Turn on Email verification first to unlock the rest of your two-factor authentication options."
-                    },
+                    text = "Choose how you want to verify your account and receive security notifications.",
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 14.5.sp,
                         lineHeight = 20.sp
@@ -321,45 +362,43 @@ internal fun TwoFactorAuthScreen(
                 )
             }
 
-            if (isEmailActive) {
-                item {
-                    TwoFactorMethodRow(
-                        title = "Phone number",
-                        subtitle = effectivePhone?.takeIf { it.isNotBlank() }
-                            ?: "Add a number for SMS codes & alerts",
-                        isActive = phoneEnabled && !effectivePhone.isNullOrBlank(),
-                        testTag = "tfa_phone_row",
-                        onClick = { subPage = TwoFactorSubPage.PHONE }
-                    )
-                }
+            item {
+                TwoFactorMethodRow(
+                    title = "Phone number",
+                    subtitle = effectivePhone?.takeIf { it.isNotBlank() }
+                        ?: "Add a number for SMS codes & alerts",
+                    isActive = phoneEnabled && !effectivePhone.isNullOrBlank(),
+                    testTag = "tfa_phone_row",
+                    onClick = { subPage = TwoFactorSubPage.PHONE }
+                )
+            }
 
-                item {
-                    TwoFactorMethodRow(
-                        title = "Passkey",
-                        subtitle = when (passkeys.size) {
-                            0 -> "Use fingerprint, face, or screen lock"
-                            1 -> "1 passkey added"
-                            else -> "${passkeys.size} passkeys added"
-                        },
-                        isActive = passkeys.isNotEmpty(),
-                        testTag = "tfa_passkey_row",
-                        onClick = { subPage = TwoFactorSubPage.PASSKEY }
-                    )
-                }
+            item {
+                TwoFactorMethodRow(
+                    title = "Passkey",
+                    subtitle = when (passkeys.size) {
+                        0 -> "Use fingerprint, face, or screen lock"
+                        1 -> "1 passkey added"
+                        else -> "${passkeys.size} passkeys added"
+                    },
+                    isActive = passkeys.isNotEmpty(),
+                    testTag = "tfa_passkey_row",
+                    onClick = { subPage = TwoFactorSubPage.PASSKEY }
+                )
+            }
 
-                item {
-                    TwoFactorMethodRow(
-                        title = "Google Authenticator",
-                        subtitle = if (totpEnabled) {
-                            "6-digit app codes"
-                        } else {
-                            "Set up step by step with QR code or key"
-                        },
-                        isActive = totpEnabled,
-                        testTag = "tfa_google_auth_row",
-                        onClick = { subPage = TwoFactorSubPage.GOOGLE_AUTH }
-                    )
-                }
+            item {
+                TwoFactorMethodRow(
+                    title = "Google Authenticator",
+                    subtitle = if (totpEnabled) {
+                        "6-digit app codes"
+                    } else {
+                        "Set up step by step with QR code or key"
+                    },
+                    isActive = totpEnabled,
+                    testTag = "tfa_google_auth_row",
+                    onClick = { subPage = TwoFactorSubPage.GOOGLE_AUTH }
+                )
             }
 
             if (anyMethodEnabled) {
@@ -496,13 +535,22 @@ private fun TwoFactorEmailSubPage(
     confirmedEmail: String?,
     emailEnabled: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
+    onEmailVerifiedInline: (String) -> Unit,
     onAddOrChangeEmail: () -> Unit,
     onRemoveEmail: () -> Unit,
+    onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
     var showRemoveConfirm by remember { mutableStateOf(false) }
+    var emailInput by remember(confirmedEmail) { mutableStateOf(confirmedEmail.orEmpty()) }
+    var awaitingOtp by remember { mutableStateOf(false) }
+    var otpInput by remember { mutableStateOf("") }
+    var otpError by remember { mutableStateOf<String?>(null) }
+
+    val trimmed = emailInput.trim()
+    val isValidFormat = trimmed.isNotEmpty() && Patterns.EMAIL_ADDRESS.matcher(trimmed).matches()
 
     Column(
         modifier = modifier
@@ -512,7 +560,15 @@ private fun TwoFactorEmailSubPage(
         SecurityTopBar(
             title = "Email",
             backTestTag = "tfa_email_back_button",
-            onBack = onBack
+            onBack = {
+                if (awaitingOtp) {
+                    awaitingOtp = false
+                    otpInput = ""
+                    otpError = null
+                } else {
+                    onBack()
+                }
+            }
         )
 
         Column(
@@ -530,7 +586,12 @@ private fun TwoFactorEmailSubPage(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onToggleEnabled(!emailEnabled) }
+                    .clickable {
+                        awaitingOtp = false
+                        otpInput = ""
+                        otpError = null
+                        onToggleEnabled(!emailEnabled)
+                    }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -545,11 +606,11 @@ private fun TwoFactorEmailSubPage(
                     )
                     Text(
                         text = if (confirmedEmail.isNullOrBlank()) {
-                            "Add and verify an email to turn this on"
+                            if (emailEnabled) "Enter your email below to verify" else "Turn on to add your email address"
                         } else if (emailEnabled) {
-                            "Enabled for $confirmedEmail"
+                            confirmedEmail
                         } else {
-                            "Paused for $confirmedEmail"
+                            "Off"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -558,7 +619,12 @@ private fun TwoFactorEmailSubPage(
                 Spacer(Modifier.width(12.dp))
                 Switch(
                     checked = emailEnabled,
-                    onCheckedChange = onToggleEnabled,
+                    onCheckedChange = { checked ->
+                        awaitingOtp = false
+                        otpInput = ""
+                        otpError = null
+                        onToggleEnabled(checked)
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -567,64 +633,164 @@ private fun TwoFactorEmailSubPage(
                 )
             }
 
-            if (!confirmedEmail.isNullOrBlank()) {
-                OutlinedTextField(
-                    value = confirmedEmail,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = false,
-                    label = { Text("Email address") },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        disabledBorderColor = Color.Transparent,
-                        disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (emailEnabled) {
+                if (!confirmedEmail.isNullOrBlank()) {
+                    OutlinedTextField(
+                        value = confirmedEmail,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = false,
+                        label = { Text("Email address") },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            disabledBorderColor = Color.Transparent,
+                            disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                ConfirmedGreenBadge()
+                    ConfirmedGreenBadge()
 
-                Button(
-                    onClick = onAddOrChangeEmail,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("tfa_email_change_button")
-                ) {
-                    Text("Change email", fontWeight = FontWeight.SemiBold)
-                }
+                    Button(
+                        onClick = onAddOrChangeEmail,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("tfa_email_change_button")
+                    ) {
+                        Text("Change email", fontWeight = FontWeight.SemiBold)
+                    }
 
-                OutlinedButton(
-                    onClick = { showRemoveConfirm = true },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("tfa_email_remove_button")
-                ) {
-                    Text("Remove email", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
-                }
-            } else {
-                Button(
-                    onClick = onAddOrChangeEmail,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("tfa_email_add_button")
-                ) {
-                    Text("Add email address", fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(
+                        onClick = { showRemoveConfirm = true },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("tfa_email_remove_button")
+                    ) {
+                        Text("Remove email", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+                    }
+                } else if (!awaitingOtp) {
+                    UniformOutlinedTextField(
+                        value = emailInput,
+                        onValueChange = { emailInput = it },
+                        label = { Text("Email address") },
+                        placeholder = { Text("Enter your email") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tfa_email_inline_input")
+                    )
+
+                    if (trimmed.isNotEmpty() && !isValidFormat) {
+                        Text(
+                            text = "Enter a valid email address.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Button(
+                        enabled = isValidFormat,
+                        onClick = {
+                            otpInput = ""
+                            otpError = null
+                            awaitingOtp = true
+                            onShowMessage("Code Sent | Verification code sent to $trimmed.")
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("tfa_email_inline_confirm_button")
+                    ) {
+                        Text("Confirm email address", fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Text(
+                        text = "Enter the 6-digit verification code sent to $trimmed.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    UniformOutlinedTextField(
+                        value = otpInput,
+                        onValueChange = { value ->
+                            otpInput = value.filter { it.isDigit() }.take(6)
+                            otpError = null
+                        },
+                        label = { Text("6-digit verification code") },
+                        singleLine = true,
+                        isError = otpError != null,
+                        supportingText = otpError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tfa_email_inline_otp_input")
+                    )
+
+                    Button(
+                        enabled = otpInput.length == 6,
+                        onClick = {
+                            if (otpInput == MASTER_VERIFICATION_OTP) {
+                                awaitingOtp = false
+                                otpInput = ""
+                                otpError = null
+                                onEmailVerifiedInline(trimmed)
+                            } else {
+                                otpError = "Invalid verification code. Please try again."
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("tfa_email_inline_verify_button")
+                    ) {
+                        Text("Verify email", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(
+                            onClick = {
+                                awaitingOtp = false
+                                otpInput = ""
+                                otpError = null
+                            }
+                        ) { Text("Change email") }
+
+                        TextButton(
+                            onClick = {
+                                otpInput = ""
+                                otpError = null
+                                onShowMessage("Code Resent | New verification code sent to $trimmed.")
+                            }
+                        ) { Text("Resend code") }
+                    }
                 }
             }
         }
@@ -661,16 +827,37 @@ private fun TwoFactorPhoneSubPage(
     googleLinkedPhone: String?,
     phoneEnabled: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
+    onPhoneVerifiedInline: (VerifiedPhoneData) -> Unit,
     onAddOrChangePhone: () -> Unit,
     onRemovePhone: () -> Unit,
+    onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
     var showRemoveConfirm by remember { mutableStateOf(false) }
+    var showCountryPicker by remember { mutableStateOf(false) }
+    var selectedCountry by remember(verifiedPhone) {
+        mutableStateOf(
+            if (verifiedPhone != null) {
+                COMMON_DIAL_CODES.firstOrNull {
+                    it.countryName == verifiedPhone.countryName && it.dialCode == verifiedPhone.dialCode
+                } ?: DialCodeOption(verifiedPhone.countryName, verifiedPhone.dialCode)
+            } else {
+                COMMON_DIAL_CODES.first()
+            }
+        )
+    }
+    var numberInput by remember(verifiedPhone) { mutableStateOf(verifiedPhone?.nationalNumber.orEmpty()) }
+    var awaitingOtp by remember { mutableStateOf(false) }
+    var otpInput by remember { mutableStateOf("") }
+    var otpError by remember { mutableStateOf<String?>(null) }
+
     val displayNumber = verifiedPhone?.nationalNumber ?: googleLinkedPhone
     val hasPhone = !displayNumber.isNullOrBlank()
     val fullPhone = verifiedPhone?.fullFormatted ?: googleLinkedPhone.orEmpty()
+    val digitsOnly = numberInput.filter { it.isDigit() }
+    val canSendCode = digitsOnly.length in 7..15
 
     Column(
         modifier = modifier
@@ -680,7 +867,15 @@ private fun TwoFactorPhoneSubPage(
         SecurityTopBar(
             title = "Phone number",
             backTestTag = "tfa_phone_back_button",
-            onBack = onBack
+            onBack = {
+                if (awaitingOtp) {
+                    awaitingOtp = false
+                    otpInput = ""
+                    otpError = null
+                } else {
+                    onBack()
+                }
+            }
         )
 
         Column(
@@ -698,7 +893,12 @@ private fun TwoFactorPhoneSubPage(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onToggleEnabled(!phoneEnabled) }
+                    .clickable {
+                        awaitingOtp = false
+                        otpInput = ""
+                        otpError = null
+                        onToggleEnabled(!phoneEnabled)
+                    }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -713,11 +913,11 @@ private fun TwoFactorPhoneSubPage(
                     )
                     Text(
                         text = if (!hasPhone) {
-                            "Add and verify a phone number to turn this on"
+                            if (phoneEnabled) "Enter your phone number below to verify" else "Turn on to add your phone number"
                         } else if (phoneEnabled) {
-                            "Enabled for $fullPhone"
+                            fullPhone
                         } else {
-                            "Paused for $fullPhone"
+                            "Off"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -726,7 +926,12 @@ private fun TwoFactorPhoneSubPage(
                 Spacer(Modifier.width(12.dp))
                 Switch(
                     checked = phoneEnabled,
-                    onCheckedChange = onToggleEnabled,
+                    onCheckedChange = { checked ->
+                        awaitingOtp = false
+                        otpInput = ""
+                        otpError = null
+                        onToggleEnabled(checked)
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -735,84 +940,284 @@ private fun TwoFactorPhoneSubPage(
                 )
             }
 
-            if (hasPhone) {
-                val countryDisplay = verifiedPhone?.countryDisplay ?: "Linked via Google"
-                OutlinedTextField(
-                    value = countryDisplay,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = false,
-                    label = { Text("Country code") },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        disabledBorderColor = Color.Transparent,
-                        disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (phoneEnabled) {
+                if (hasPhone) {
+                    val countryDisplay = verifiedPhone?.countryDisplay ?: "Linked via Google"
+                    OutlinedTextField(
+                        value = countryDisplay,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = false,
+                        label = { Text("Country code") },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            disabledBorderColor = Color.Transparent,
+                            disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                OutlinedTextField(
-                    value = displayNumber.orEmpty(),
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = false,
-                    label = { Text("Phone number") },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        disabledBorderColor = Color.Transparent,
-                        disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    OutlinedTextField(
+                        value = displayNumber.orEmpty(),
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = false,
+                        label = { Text("Phone number") },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            disabledBorderColor = Color.Transparent,
+                            disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                ConfirmedGreenBadge()
+                    ConfirmedGreenBadge()
 
-                Button(
-                    onClick = onAddOrChangePhone,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("tfa_phone_change_button")
-                ) {
-                    Text("Change number", fontWeight = FontWeight.SemiBold)
-                }
+                    Button(
+                        onClick = onAddOrChangePhone,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("tfa_phone_change_button")
+                    ) {
+                        Text("Change number", fontWeight = FontWeight.SemiBold)
+                    }
 
-                OutlinedButton(
-                    onClick = { showRemoveConfirm = true },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("tfa_phone_remove_button")
-                ) {
-                    Text("Remove number", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
-                }
-            } else {
-                Button(
-                    onClick = onAddOrChangePhone,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("tfa_phone_add_button")
-                ) {
-                    Text("Add phone number", fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(
+                        onClick = { showRemoveConfirm = true },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("tfa_phone_remove_button")
+                    ) {
+                        Text("Remove number", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+                    }
+                } else if (!awaitingOtp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .width(114.dp)
+                                .height(60.dp)
+                                .clickable { showCountryPicker = true }
+                                .testTag("tfa_phone_country_picker_button")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "Country",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = selectedCountry.dialCode,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "Choose country code",
+                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        UniformOutlinedTextField(
+                            value = numberInput,
+                            onValueChange = { raw ->
+                                numberInput = raw.filter { it.isDigit() }.take(15)
+                            },
+                            label = { Text("Phone number") },
+                            placeholder = { Text("Enter number") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("tfa_phone_inline_input")
+                        )
+                    }
+
+                    Button(
+                        enabled = canSendCode,
+                        onClick = {
+                            otpInput = ""
+                            otpError = null
+                            awaitingOtp = true
+                            onShowMessage("Code Sent | Verification code sent to ${selectedCountry.dialCode} $digitsOnly.")
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("tfa_phone_inline_send_code_button")
+                    ) {
+                        Text("Send code", fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Text(
+                        text = "Enter the 6-digit verification code sent to ${selectedCountry.dialCode} $digitsOnly.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    UniformOutlinedTextField(
+                        value = otpInput,
+                        onValueChange = { value ->
+                            otpInput = value.filter { it.isDigit() }.take(6)
+                            otpError = null
+                        },
+                        label = { Text("6-digit verification code") },
+                        singleLine = true,
+                        isError = otpError != null,
+                        supportingText = otpError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tfa_phone_inline_otp_input")
+                    )
+
+                    Button(
+                        enabled = otpInput.length == 6,
+                        onClick = {
+                            if (otpInput == MASTER_VERIFICATION_OTP) {
+                                awaitingOtp = false
+                                otpInput = ""
+                                otpError = null
+                                onPhoneVerifiedInline(
+                                    VerifiedPhoneData(
+                                        countryName = selectedCountry.countryName,
+                                        dialCode = selectedCountry.dialCode,
+                                        nationalNumber = digitsOnly
+                                    )
+                                )
+                            } else {
+                                otpError = "Invalid verification code. Please try again."
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("tfa_phone_inline_verify_button")
+                    ) {
+                        Text("Verify number", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(
+                            onClick = {
+                                awaitingOtp = false
+                                otpInput = ""
+                                otpError = null
+                            }
+                        ) { Text("Change number") }
+
+                        TextButton(
+                            onClick = {
+                                otpInput = ""
+                                otpError = null
+                                onShowMessage("Code Resent | New verification code sent to ${selectedCountry.dialCode} $digitsOnly.")
+                            }
+                        ) { Text("Resend code") }
+                    }
                 }
             }
         }
+    }
+
+    if (showCountryPicker) {
+        AlertDialog(
+            onDismissRequest = { showCountryPicker = false },
+            title = { Text("Select country code", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                ) {
+                    items(COMMON_DIAL_CODES) { option ->
+                        val isSelected = option.countryName == selectedCountry.countryName &&
+                            option.dialCode == selectedCountry.dialCode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    selectedCountry = option
+                                    showCountryPicker = false
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${option.countryName} (${option.dialCode})",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCountryPicker = false }) { Text("Close") }
+            }
+        )
     }
 
     if (showRemoveConfirm) {
@@ -850,8 +1255,6 @@ private fun TwoFactorPasskeySubPage(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
-    var showAddDialog by remember { mutableStateOf(false) }
-    var passkeyName by remember { mutableStateOf("") }
     var passkeyToDelete by remember { mutableStateOf<SavedPasskey?>(null) }
 
     fun createPasskeyNow(label: String) {
@@ -893,8 +1296,19 @@ private fun TwoFactorPasskeySubPage(
                 Spacer(Modifier.height(2.dp))
                 Button(
                     onClick = {
-                        passkeyName = android.os.Build.MODEL.orEmpty().ifBlank { "My Android Passkey" }
-                        showAddDialog = true
+                        val deviceLabel = resolveDevicePasskeyName(context)
+                        val activity = MemoriesLockHelper.findFragmentActivity(context)
+                        if (activity != null && MemoriesLockHelper.canUseDeviceUnlock(context)) {
+                            MemoriesLockHelper.launchDeviceUnlockPrompt(
+                                activity = activity,
+                                title = "Create Passkey",
+                                subtitle = "Verify your identity to register '$deviceLabel'",
+                                onSuccess = { createPasskeyNow(deviceLabel) },
+                                onError = { msg -> onShowMessage(msg) }
+                            )
+                        } else {
+                            createPasskeyNow(deviceLabel)
+                        }
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
@@ -992,55 +1406,6 @@ private fun TwoFactorPasskeySubPage(
         }
     }
 
-    if (showAddDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("Create passkey", style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Give this passkey a name, then verify with your screen lock, fingerprint, or face.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    UniformOutlinedTextField(
-                        value = passkeyName,
-                        onValueChange = { passkeyName = it.take(60) },
-                        label = { Text("Passkey name") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("tfa_passkey_name_input")
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val label = passkeyName.trim().ifBlank { "My Passkey" }
-                        showAddDialog = false
-                        val activity = MemoriesLockHelper.findFragmentActivity(context)
-                        if (activity != null && MemoriesLockHelper.canUseDeviceUnlock(context)) {
-                            MemoriesLockHelper.launchDeviceUnlockPrompt(
-                                activity = activity,
-                                title = "Create Passkey",
-                                subtitle = "Verify your identity to register '$label'",
-                                onSuccess = { createPasskeyNow(label) },
-                                onError = { msg -> onShowMessage(msg) }
-                            )
-                        } else {
-                            createPasskeyNow(label)
-                        }
-                    },
-                    modifier = Modifier.testTag("tfa_passkey_create_confirm")
-                ) { Text("Create") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
     passkeyToDelete?.let { pk ->
         AlertDialog(
             onDismissRequest = { passkeyToDelete = null },
@@ -1066,4 +1431,24 @@ private fun TwoFactorPasskeySubPage(
             }
         )
     }
+}
+
+private fun resolveDevicePasskeyName(context: Context): String {
+    val globalName = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+        } else {
+            null
+        }
+    }.getOrNull()?.trim()
+    if (!globalName.isNullOrBlank()) return globalName.take(60)
+
+    val brand = Build.MANUFACTURER?.trim().orEmpty()
+    val model = Build.MODEL?.trim().orEmpty()
+    val combined = when {
+        model.startsWith(brand, ignoreCase = true) -> model
+        brand.isNotBlank() && model.isNotBlank() -> "$brand $model"
+        else -> model.ifBlank { "Android device" }
+    }
+    return combined.replaceFirstChar { it.uppercase() }.take(60)
 }

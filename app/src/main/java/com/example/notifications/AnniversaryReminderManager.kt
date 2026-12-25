@@ -19,7 +19,6 @@ import com.example.R
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.TicketDatabase
 import com.example.ui.components.MemoriesAnalytics
-import com.example.widget.FavoriteTicketWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,6 +40,7 @@ class AnniversaryReminderReceiver : BroadcastReceiver() {
 }
 
 object AnniversaryReminderManager {
+    const val EXTRA_OPEN_TICKET_ID = "com.example.extra.OPEN_TICKET_ID"
     private const val CHANNEL_ID = "ticket_memories_reminders"
     private const val CHANNEL_NAME = "Anniversaries & Event Reminders"
     private const val ALARM_REQUEST_CODE = 7101
@@ -168,7 +168,7 @@ object AnniversaryReminderManager {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             data = Uri.parse("ticketmemories://reminder/${ticketId ?: 0L}/$notificationId")
             if (ticketId != null && ticketId > 0L) {
-                putExtra(FavoriteTicketWidgetProvider.EXTRA_OPEN_TICKET_ID, ticketId)
+                putExtra(EXTRA_OPEN_TICKET_ID, ticketId)
             }
         }
         val pending = PendingIntent.getActivity(

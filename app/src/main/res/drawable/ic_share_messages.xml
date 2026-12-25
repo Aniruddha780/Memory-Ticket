@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Clean white flat tile -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M0,0h96v96h-96z" />
+    <!-- Secondary darker-blue background chat bubble (upper-left) -->
+    <path
+        android:fillColor="#1A56DB"
+        android:pathData="M56.5,19H27.5C21.1,19 16,24.1 16,30.5V60.2C16,61.7 17.8,62.5 18.9,61.4L27.2,53.2C28.0,52.4 29.0,52.0 30.1,52.0H56.5C62.9,52.0 68.0,46.9 68.0,40.5V30.5C68.0,24.1 62.9,19 56.5,19Z" />
+    <!-- Primary foreground plump rounded chat bubble (latest Google Messages blue-to-purple flat gradient) -->
+    <path android:pathData="M39.5,38H68.5C74.9,38 80,43.1 80,49.5V77.0C80,78.6 78.1,79.4 77.0,78.3L68.4,70.2C67.6,69.4 66.6,69.0 65.5,69.0H39.5C33.1,69.0 28,63.9 28,57.5V49.5C28,43.1 33.1,38 39.5,38Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="78"
+                android:startX="54"
+                android:startY="38"
+                android:type="linear">
+                <item
+                    android:color="#7B6EF6"
+                    android:offset="0" />
+                <item
+                    android:color="#2E74F7"
+                    android:offset="0.52" />
+                <item
+                    android:color="#1967D2"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

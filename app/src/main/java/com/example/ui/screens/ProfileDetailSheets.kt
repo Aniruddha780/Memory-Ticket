@@ -63,7 +63,6 @@ internal fun ViewProfileSheet(
     savedCount: Int,
     favoriteCount: Int,
     onEditName: () -> Unit,
-    onOpenWrapped: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -156,40 +155,19 @@ internal fun ViewProfileSheet(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onEditName()
+                },
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("profile_edit_name_button")
             ) {
-                OutlinedButton(
-                    onClick = {
-                        onDismiss()
-                        onEditName()
-                    },
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("profile_edit_name_button")
-                ) {
-                    Text("Edit name")
-                }
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onOpenWrapped()
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text("Wrapped")
-                }
+                Text("Edit name")
             }
             Spacer(Modifier.height(12.dp))
         }

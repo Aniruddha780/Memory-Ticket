@@ -443,7 +443,7 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Upgraded **Security** to a flat text-only Warm Kraft page featuring inline **Learn more** dialogs, **Two-factor authentication** (6-digit OTP verification with master OTP `123456`), live **Log in with Google** toggle, **Connected devices**, and the existing **Memories vault lock** (4-digit PIN & biometrics).
   - Added real-time **Connected devices** backed by owner-only Firestore rules (`/users/{uid}/loginSessions/{deviceId}`), automatically recording each device's **Last accessed** timestamp, approximate **Location** + **IP address**, and **Device type** (Android version), displaying **Current session** for this device and **Revoke access** for other devices signed into the same account.
 - **Profile & Form UI Polish**
-  - Updated **Continue** buttons on **Deactivate your account** and **Delete your account** pages to a neutral charcoal gray (`#4F4F4E`) with white text instead of brownish tones.
+  - Updated **Continue** buttons on **Deactivate your account** and **Delete your account** pages to use the default app primary theme color (`MaterialTheme.colorScheme.primary` / `onPrimary`).
   - Removed the top-left `<` back chevron from the main **Profile (`Your account`)** screen (keeping back chevrons on all sub-pages).
   - Introduced `UniformOutlinedTextField` so text field borders keep a consistent, balanced `1.25.dp` width when focused instead of thickening.
 - **Full App Password (Replaces 4-Digit PIN)**
@@ -465,6 +465,19 @@ Every release entry corresponds to a downloadable APK under **[GitHub Releases](
   - Applied the subtle Wrapped-style dotted paper pattern (`PaperGrainOverlay`) across the **Profile (`Your account`)** screen and all of its sub-pages (**Account management**, **Personal information**, **Privacy and data**, **Security**, **Two-factor authentication**, **Google Authenticator**, **Connected devices**, **Email**, **Password**, **Phone number**, **Deactivate**, and **Delete account**).
   - Removed the always-visible password requirements checklist from the **Password** page and dialog; criteria now appear cleanly in the error message (*"Password must include …"*) only when the submitted password does not meet them.
   - Removed the **Memories vault lock** section from **Security** and disabled lock gating on the **Memories** tab so saved tickets open directly.
+- **Two-Factor Navigation & Passkey Polish**
+  - On **Security**, once **Two-factor authentication** is turned on, the row now displays a **`>`** chevron instead of an off toggle so you manage or disable it inside the 2FA page.
+  - Always displays all four **Two-factor authentication** options (**Email**, **Phone number**, **Passkey**, and **Google Authenticator**) regardless of Email 2FA state.
+  - Inside **Email**, the email input / OTP box, **Change email**, and **Remove email** controls now appear only when the **Email notifications & codes** toggle is turned on.
+  - Creating a **Passkey** now automatically uses your phone's device name with no typing dialog required.
+- **Latest Flat Share App Icons**
+  - Replaced all 3D glossy share icons inside **Invite your friends** with crisp, flat vector drawables matching the latest official app logos: **Telegram**, **WhatsApp**, **Google Messages** (updated layered blue-to-violet gradient bubble), **Meta Messenger** (solid Facebook Blue bubble), **Instagram**, **Gmail**, and **Facebook** (solid Meta Blue), plus clean Warm Kraft flat **Copy link** and **More** icons.
+  - Removed the unused 3D JPEG share icon assets and drop shadows for sharper rendering at all screen densities and a smaller APK.
+- **Phone 2FA Toggle Parity, Contact Photos & Feature Cleanup**
+  - Updated **Two-factor authentication → Phone number** to match **Email**: the country code selector, phone input, 6-digit OTP verification (`123456`), green **Confirmed** badge, **Change number**, and **Remove number** controls now appear only when **Phone notifications & codes** is turned on (backing out without verifying turns it back off).
+  - Updated contacts across **New message** and **Invite contacts** search to load contact profile pictures from both Google/app profiles and device `ContactsContract` (`PHOTO_URI` / `PHOTO_THUMBNAIL_URI`), and removed `"WhatsApp"` labels so each contact displays strictly their **name** and **phone number**.
+  - Removed the home-screen **Favorite Ticket** widget (provider, receiver, layouts, XML config, unused widget drawables/strings, and **Profile** menu row) while keeping notification ticket-opening intact.
+  - Removed **Yearly Ticket Wrapped** (`TicketWrappedDialog`, **Profile** row, **View profile** button, and unused callbacks).
 
 
 ---

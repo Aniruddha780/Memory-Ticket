@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Base official Instagram flat sunset gradient -->
+    <path android:pathData="M0,0h96v96h-96z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="24"
+                android:centerY="92"
+                android:gradientRadius="118"
+                android:type="radial">
+                <item
+                    android:color="#FFD600"
+                    android:offset="0" />
+                <item
+                    android:color="#FF7A00"
+                    android:offset="0.28" />
+                <item
+                    android:color="#FF0069"
+                    android:offset="0.58" />
+                <item
+                    android:color="#D300C5"
+                    android:offset="0.80" />
+                <item
+                    android:color="#7638FA"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Flat white rounded camera frame -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,20H62C69.7,20 76,26.3 76,34V62C76,69.7 69.7,76 62,76H34C26.3,76 20,69.7 20,62V34C20,26.3 26.3,20 34,20Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6.0" />
+    <!-- Flat white camera lens circle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M48,34A14,14 0,1 1,47.99 34Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5.8" />
+    <!-- Flat white flash dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M63.5,28.5A3.9,3.9 0,1 1,63.49 28.5Z" />
+</vector>

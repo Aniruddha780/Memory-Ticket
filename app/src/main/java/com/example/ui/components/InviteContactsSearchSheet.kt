@@ -232,7 +232,7 @@ fun InviteContactsSearchSheet(
                                         color = ChatPalette.PrimaryBrown
                                     )
                                     Text(
-                                        text = "Allow access to invite friends on WhatsApp",
+                                        text = "Allow access to find and invite friends",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ChatPalette.MutedBrown
                                     )
@@ -295,7 +295,7 @@ fun InviteContactsSearchSheet(
                     items(matchedContactsOnApp, key = { "match_${it.first.id}" }) { (contact, user) ->
                         ContactSearchRow(
                             name = contact.displayName,
-                            subtitle = "On Ticket Memories",
+                            subtitle = contact.phoneNumber,
                             photoUrl = user.photoUrl.ifBlank { contact.photoUri },
                             actionLabel = "Chat",
                             primaryAction = true,
@@ -306,7 +306,7 @@ fun InviteContactsSearchSheet(
                     items(unmatchedContacts, key = { "wa_${it.id}" }) { contact ->
                         ContactSearchRow(
                             name = contact.displayName,
-                            subtitle = "WhatsApp · ${contact.phoneNumber}",
+                            subtitle = contact.phoneNumber,
                             photoUrl = contact.photoUri,
                             actionLabel = "Invite",
                             primaryAction = false,

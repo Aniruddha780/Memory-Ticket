@@ -61,7 +61,6 @@ import com.example.ui.components.PaperGrainOverlay
 import com.example.ui.components.UniformOutlinedTextField
 import com.example.ui.components.RecycleBinDialog
 import com.example.ui.security.MemoriesLockHelper
-import com.example.widget.TicketWidgetUpdater
 
 @Composable
 fun ProfileScreen(
@@ -98,7 +97,6 @@ fun ProfileScreen(
     onEmptyRecycleBin: () -> Unit = {},
     onUpdateSoundEffects: (Boolean) -> Unit = {},
     onUpdateAnniversaryReminders: (Boolean, Int?, Int?) -> Unit = { _, _, _ -> },
-    onOpenWrapped: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -373,27 +371,6 @@ fun ProfileScreen(
                     onClick = { showPrivacyDataPage = true }
                 )
             }
-            item {
-                AccountMenuRow(
-                    title = "Home screen widget",
-                    testTag = "profile_add_widget_button",
-                    onClick = {
-                        val pinned = TicketWidgetUpdater.requestPin(context)
-                        if (pinned) {
-                            onShowMessage("Widget Ready | Confirm on your home screen to place your Favorite Ticket widget.")
-                        } else {
-                            onShowMessage("Add From Widgets | Long-press your home screen, open Widgets, and pick Ticket Memories.")
-                        }
-                    }
-                )
-            }
-            item {
-                AccountMenuRow(
-                    title = "Yearly Ticket Wrapped",
-                    testTag = "profile_open_wrapped_row",
-                    onClick = onOpenWrapped
-                )
-            }
 
             // Archive & bin section
             item { AccountSectionHeading("Archive & bin") }
@@ -483,7 +460,6 @@ fun ProfileScreen(
                 draftName = preferences.displayName
                 showNameDialog = true
             },
-            onOpenWrapped = onOpenWrapped,
             onDismiss = { showViewProfileSheet = false }
         )
     }

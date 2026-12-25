@@ -92,19 +92,6 @@
         </activity>
 
         <receiver
-            android:name=".widget.FavoriteTicketWidgetProvider"
-            android:exported="true"
-            android:label="@string/widget_favorite_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.example.action.CYCLE_TICKET" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/favorite_ticket_widget_info" />
-        </receiver>
-
-        <receiver
             android:name=".notifications.AnniversaryReminderReceiver"
             android:exported="false" />
 

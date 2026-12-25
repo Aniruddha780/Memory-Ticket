@@ -56,6 +56,7 @@ object DeviceContactsHelper {
             ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
             ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_URI,
             ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
         )
 
@@ -73,7 +74,8 @@ object DeviceContactsHelper {
                 val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
                 val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
                 val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                val photoIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
+                val photoUriIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
+                val photoThumbIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
 
                 while (cursor.moveToNext() && results.size < limit) {
                     val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
@@ -85,7 +87,9 @@ object DeviceContactsHelper {
                     if (!seenKeys.add(dedupeKey)) continue
 
                     val contactId = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else dedupeKey
-                    val photoUri = if (photoIdx >= 0) cursor.getString(photoIdx).orEmpty() else ""
+                    val fullPhoto = if (photoUriIdx >= 0) cursor.getString(photoUriIdx)?.trim().orEmpty() else ""
+                    val thumbPhoto = if (photoThumbIdx >= 0) cursor.getString(photoThumbIdx)?.trim().orEmpty() else ""
+                    val photoUri = fullPhoto.ifBlank { thumbPhoto }
                     results.add(
                         DeviceContactSuggestion(
                             id = "${contactId}_${rawNumber.takeLast(4)}",

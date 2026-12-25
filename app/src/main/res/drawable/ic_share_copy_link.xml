@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Clean flat Warm Kraft surface -->
+    <path
+        android:fillColor="#EFE6DB"
+        android:pathData="M0,0h96v96h-96z" />
+    <!-- Flat diagonal chain link (left loop) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.2,52.8L38.4,57.6C34.2,61.8 27.4,61.8 23.2,57.6C19,53.4 19,46.6 23.2,42.4L31.4,34.2C35.6,30 42.4,30 46.6,34.2C48.2,35.8 49.2,37.8 49.6,39.9"
+        android:strokeColor="#3D2D23"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="6.2" />
+    <!-- Flat diagonal chain link (right loop) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M52.8,43.2L57.6,38.4C61.8,34.2 68.6,34.2 72.8,38.4C77,42.6 77,49.4 72.8,53.6L64.6,61.8C60.4,66 53.6,66 49.4,61.8C47.8,60.2 46.8,58.2 46.4,56.1"
+        android:strokeColor="#3D2D23"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="6.2" />
+</vector>
