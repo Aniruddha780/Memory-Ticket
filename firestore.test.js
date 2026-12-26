@@ -493,3 +493,4 @@ test("E2EE conversations, attachments, blocks, reports, and push tokens enforce 
   await assertSucceeds(aliceDb.collection("e2eeDeviceTokens").doc(ALICE_UID).collection("devices").doc("1").set({ userId: ALICE_UID, deviceId: "1", token: "fcm_token_placeholder", platform: "ANDROID", updatedAt: ts }));
   await assertFails(bobDb.collection("e2eeDeviceTokens").doc(ALICE_UID).collection("devices").doc("1").get());
 });
+
